@@ -3,12 +3,11 @@
 """
 DecisionAuditRecord — structured log entry per engine evaluation.
 
-Every evaluation produces one audit record.  Records are intended to be
-emitted to a structured log sink (stdout JSON, OpenTelemetry, etc.) and
-are NOT persisted by the engine itself.
-
-Callers receive the record alongside the ``DecisionResult`` and may
-ship it to their audit trail.
+Every evaluation produces one audit record. The engine logs each record as
+one JSON line (``to_log_dict()``) on the ``maiw_decision.audit`` logger at
+INFO, and returns it to the caller alongside the ``DecisionResult``. The
+engine does NOT persist records: retaining them for review after a run is
+the job of whatever collects the process log.
 """
 
 from __future__ import annotations

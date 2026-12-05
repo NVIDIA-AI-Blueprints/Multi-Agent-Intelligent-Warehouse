@@ -221,8 +221,11 @@ Other transitions: `REJECTED` (operator rejects), `EXPIRED` (TTL exceeded — de
 - **Bound** — approval is bound to the exact `proposal_id`, `decision_id`, and
   `warehouse_snapshot_id`; approving for a different proposal is not possible
 
-The approval state machine is audited: all transitions are recorded with timestamps
-and actor identity. The audit chain is preserved even after consumption.
+Approval transitions carry timestamps and actor identity on the `ApprovalRecord`, and
+the store logs create, approve, reject and consume. The record keeps its history after consumption, but the
+shipped store (`InMemoryApprovalStore`) lives in process memory: after a restart the log
+lines and each decision's `DecisionAuditRecord` (logged by the engine; see
+[DECISION_ENGINE.md](DECISION_ENGINE.md#decisionauditrecord)) are what remain.
 
 ---
 
