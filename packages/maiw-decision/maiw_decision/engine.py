@@ -23,6 +23,8 @@ in-memory rule processing.
 
 from __future__ import annotations
 
+import json
+import logging
 from collections.abc import Callable
 from datetime import datetime, timezone
 
@@ -40,6 +42,12 @@ from .models import (
 
 _ENGINE_VERSION = "1.1.0"
 
+# Every DecisionAuditRecord is logged here as one JSON line, from _build(), so
+# no caller can drop it. Route or retain this logger to keep decisions for
+# review after a run; the engine itself stores nothing.
+AUDIT_LOGGER_NAME = "maiw_decision.audit"
+_audit_logger = logging.getLogger(AUDIT_LOGGER_NAME)
+
 _SCHEDULE_MAINTENANCE = "warehouse.equipment.schedule_maintenance"
 
 
@@ -55,8 +63,9 @@ class DecisionEngine:
     Returns
     -------
     (DecisionResult, DecisionAuditRecord)
-        Both are returned together so callers can ship the audit record
-        without a second method call.
+        Both are returned together. The engine also logs the audit record
+        as one JSON line on the ``maiw_decision.audit`` logger (INFO), so
+        every evaluation is recorded whether or not the caller uses it.
 
     Parameters
     ----------
@@ -481,4 +490,5 @@ class DecisionEngine:
             risk_level=request.proposal.risk_level.value,
             trace_id=request.trace_id,
         )
+        _audit_logger.info(json.dumps(audit.to_log_dict(), sort_keys=True))
         return result, audit

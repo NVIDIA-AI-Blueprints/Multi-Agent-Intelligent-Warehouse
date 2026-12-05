@@ -84,10 +84,10 @@ request = DecisionRequest(
 result, audit = engine.evaluate(request)
 # result.outcome → DecisionOutcome
 # result.violations → list[ConstraintViolation]
-# audit.to_log_dict() → dict for structured logging
+# audit.to_log_dict() → the dict the engine has already logged
 ```
 
-`evaluate()` is **synchronous** — all logic is in-memory with no I/O.
+`evaluate()` is **synchronous** — all logic is in-memory. Its only side effect is one log line per evaluation (see below).
 
 ## ActionProposal Evaluation Inputs
 
@@ -104,7 +104,7 @@ The engine reads the following fields from `ActionProposal`:
 
 ## DecisionAuditRecord
 
-Every evaluation emits one `DecisionAuditRecord`:
+Every evaluation emits one `DecisionAuditRecord`. The engine returns it to the caller and also logs it, from inside the engine, as one JSON line (`to_log_dict()`) on the `maiw_decision.audit` logger at INFO. Callers do not need to log it, so a caller that ignores the returned record cannot lose it:
 
 ```python
 audit.result_id # cross-references DecisionResult.result_id
@@ -114,9 +114,17 @@ audit.outcome # DecisionOutcome value
 audit.violation_rules # ["equipment.asset_not_found"]
 audit.engine_version # "1.1.0"
 audit.trace_id # propagated from DecisionRequest
-
-log.info(audit.to_log_dict()) # flat dict with event="decision_engine.evaluation"
 ```
+
+A logged record looks like this (one line in the API log):
+
+```json
+{"action": "warehouse.labor.allocate", "domain": "labor", "engine_version": "1.1.0", "evaluated_at": "2026-12-05T00:47:08.298526+00:00", "event": "decision_engine.evaluation", "outcome": "requires_human_approval", "proposal_id": "…", "result_id": "…", "risk_level": "medium", "snapshot_id": "…", "trace_id": "…", "violation_count": 1, "violation_rules": ["approval.required"]}
+```
+
+**Review after a run.** These lines are the record a second reviewer uses to answer, for a past decision: which proposal was evaluated (`proposal_id`, `action`, `domain`, `risk_level`), against which sealed state version (`snapshot_id`), what the engine decided and why (`outcome`, `violation_rules`), which engine logic decided (`engine_version`), and when (`evaluated_at`). An approved action logs two records with the same `proposal_id`: the first evaluation (`requires_human_approval`) and the re-evaluation with approval evidence (`authorize_with_approval()`), whose `snapshot_id` is the fresh state read at approval time. `result_id` is the `decision_id` that the approval binds to, and `trace_id` joins the records to the rest of the run.
+
+Keeping these lines is the job of whatever collects the API's log (stdout/stderr by default). MAIW does not ship a durable or tamper-evident audit store: it is a developer blueprint for a single trusted host. In-process records (the in-memory approval store, the demo event bus, the lifecycle list in the HTTP response) do not outlive the process.
 
 ## Constraint Violations
 
@@ -138,7 +146,7 @@ The engine is intentionally minimal:
 - **No policy engine**: no YAML/JSON rule files, no ML, no external calls
 - **No approval UI**: outcomes are returned to the caller; surfacing them to a human is the caller's responsibility
 - **No execution**: `APPROVED` means the caller *may* proceed; the engine never proceeds on their behalf
-- **No persistence**: audit records are returned to the caller for logging; the engine stores nothing
+- **No persistence**: the engine logs each audit record and returns it; it stores nothing
 - **Synchronous only**: no async I/O; rules are pure functions over in-memory objects
 
 ## Extending the Rule Set
