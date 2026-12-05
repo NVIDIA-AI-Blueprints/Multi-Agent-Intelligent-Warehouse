@@ -13,7 +13,7 @@ Covers:
   - Absent equipment state + asset_id → REQUIRES_FRESH_STATE
   - Asset not found in snapshot → REJECTED
   - Asset found → passes freshness gate, proceeds to approval rule
-  - DecisionAuditRecord: fields, to_log_dict
+  - DecisionAuditRecord: fields, to_log_dict, logged once per evaluation
   - DecisionRequest: construction and field access
   - DecisionResult: construction and field access
 
@@ -22,6 +22,8 @@ All tests are synchronous (DecisionEngine.evaluate is not async).
 
 from __future__ import annotations
 
+import json
+import logging
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -348,6 +350,75 @@ class TestDecisionAuditRecord:
         d = audit.to_log_dict()
         assert "equipment.asset_not_found" in d["violation_rules"]
         assert d["violation_count"] == 1
+
+
+def _audit_lines(caplog) -> list[dict]:
+    return [
+        json.loads(r.getMessage())
+        for r in caplog.records
+        if r.name == "maiw_decision.audit"
+    ]
+
+
+class TestDecisionAuditRecordIsLogged:
+    """Every evaluation logs its audit record, whatever the caller does with it.
+
+    Callers in the shipped app discard the returned record, so the engine
+    itself must emit it for a decision to be reviewable after the run
+    (issue #352).
+    """
+
+    def test_evaluate_logs_exactly_one_record(self, caplog):
+        caplog.set_level(logging.INFO, logger="maiw_decision.audit")
+        engine = DecisionEngine()
+        proposal = _make_proposal(risk_level=RiskLevel.MEDIUM, parameters={})
+        _, audit = engine.evaluate(
+            _make_request(proposal, _make_snapshot(), trace_id="t-log")
+        )
+        lines = _audit_lines(caplog)
+        assert lines == [json.loads(json.dumps(audit.to_log_dict()))]
+        assert lines[0]["event"] == "decision_engine.evaluation"
+        assert lines[0]["engine_version"] == engine.version
+        assert lines[0]["trace_id"] == "t-log"
+
+    def test_rejection_is_logged_with_its_rules(self, caplog):
+        caplog.set_level(logging.INFO, logger="maiw_decision.audit")
+        proposal = _make_proposal(
+            parameters={"asset_id": "FL-MISSING"}, risk_level=RiskLevel.MEDIUM
+        )
+        DecisionEngine().evaluate(
+            _make_request(proposal, _make_snapshot(with_equipment=True, assets=[]))
+        )
+        (line,) = _audit_lines(caplog)
+        assert line["outcome"] == DecisionOutcome.REJECTED.value
+        assert line["violation_rules"] == ["equipment.asset_not_found"]
+
+    def test_authorize_with_approval_logs_its_record(self, caplog):
+        from maiw_decision.approval import InMemoryApprovalStore
+
+        caplog.set_level(logging.INFO, logger="maiw_decision.audit")
+        engine = DecisionEngine()
+        snap = _make_snapshot()
+        proposal = _make_proposal(
+            risk_level=RiskLevel.MEDIUM, requires_approval=True, parameters={}
+        )
+        first, _ = engine.evaluate(_make_request(proposal, snap))
+        store = InMemoryApprovalStore()
+        record = store.create(
+            proposal_id=proposal.proposal_id, decision_id=first.result_id
+        )
+        approval = store.approve(record.approval_id, approved_by="supervisor")
+        caplog.clear()
+
+        result, audit = engine.authorize_with_approval(
+            _make_request(proposal, snap),
+            approval,
+            expected_decision_id=first.result_id,
+        )
+        assert result.outcome == DecisionOutcome.APPROVED
+        (line,) = _audit_lines(caplog)
+        assert line["result_id"] == audit.result_id
+        assert line["outcome"] == DecisionOutcome.APPROVED.value
 
 
 # ---------------------------------------------------------------------------
