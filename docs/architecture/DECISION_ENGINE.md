@@ -161,13 +161,13 @@ To add a rule:
 
 ## State Drift Protection
 
-`EquipmentActionExecutor._check_additional_guards()` (the state-drift guard, guard 5) runs **after** all rule-based guards pass and **before** the MCP write tool is called. It is best-effort:
+`EquipmentActionExecutor._check_additional_guards()` (the state-drift guard, guard 5) runs **after** all rule-based guards pass and **before** the MCP write tool is called. It is limited in what it checks:
 
 | Classification | Meaning |
 |----------------|---------|
 | `STATE_DRIFT_PROTECTION = LIMITED` | Only checks asset status for "offline" or "maintenance" — it does NOT re-evaluate the full decision rule set against fresh state |
 
-**Why LIMITED**: The drift check requires a live state fetch (`WarehouseStateProvider.get_state`). If the provider is absent, the check is skipped (no error). If the provider is present, only a single asset status field is validated. A full re-evaluation would require re-running DecisionEngine against a new snapshot, which is the caller's responsibility if the decision token expires.
+**Why LIMITED**: The drift check requires a live state fetch (`WarehouseStateProvider.get_state`). If the provider is absent, the check is skipped (no error). If the provider is present but the state cannot be read, the write is refused: the executor returns `FAILED` with `error_code=NOT_DISPATCHED` and nothing is sent. If the state is read, only a single asset status field is validated. A full re-evaluation would require re-running DecisionEngine against a new snapshot, which is the caller's responsibility if the decision token expires.
 
 **`warehouse_id` propagation ():** the drift guard reads `warehouse_id` from `proposal.parameters["warehouse_id"]` (falling back to `"default"` only if the key is absent). All three `ActionProposal` factories include `warehouse_id` in their parameters dict.
 

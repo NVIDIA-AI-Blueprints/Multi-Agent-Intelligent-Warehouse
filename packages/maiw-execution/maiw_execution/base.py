@@ -26,6 +26,9 @@ Guard lifecycle (enforced in execute() before any write):
     3. Action allowlist       — proposal.action in _ALLOWED_ACTIONS frozenset
     4. Staleness check        — decision age <= max_decision_age_seconds
     5. Additional guards hook — subclass override (_check_additional_guards)
+                                 A guard that cannot be evaluated because a
+                                 WriteNotDispatched is raised refuses the write
+                                 with FAILED / NOT_DISPATCHED (nothing is sent).
 
 Execution outcomes (Phase 10E)
 ------------------------------
@@ -492,7 +495,36 @@ class BaseActionExecutor:
             )
 
         # Guard 5: Domain-specific additional guards (state-drift, etc.)
-        await self._check_additional_guards(proposal)
+        try:
+            await self._check_additional_guards(proposal)
+        except WriteNotDispatched as exc:
+            # The guard could not be evaluated, so nothing was sent: a typed
+            # FAILED (NOT_DISPATCHED) result, same as an unbuildable request.
+            outcome, error_code, mutation = classify_write_failure(exc)
+            now = datetime.now(timezone.utc)
+            logger.error(
+                "%s: FAILED execution action=%s proposal_id=%s (%s): %s",
+                type(self).__name__,
+                proposal.action,
+                proposal.proposal_id,
+                error_code,
+                exc,
+            )
+            return ActionExecutionResult(
+                execution_id=str(uuid.uuid4()),
+                outcome=outcome,
+                action=proposal.action,
+                proposal_id=proposal.proposal_id,
+                decision_id=decision.result_id,
+                started_at=now,
+                completed_at=now,
+                executed_at=now,
+                error_code=error_code,
+                error_message=str(exc),
+                trace_id=trace_id,
+                physical_mutation_occurred=mutation,
+                dispatch_status=_dispatch_status(exc),
+            )
 
         # Guard 6: Deadline — must check immediately before write; no mutation on expiry
         if deadline is not None and deadline.expired:
