@@ -41,6 +41,22 @@ from sklearn.metrics import mean_absolute_error, mean_squared_error
 import warnings
 warnings.filterwarnings('ignore')
 
+def mape_excluding_zero_actuals(y_true, y_pred):
+    """MAPE in percent over the points where the actual value is not zero.
+
+    MAPE divides by the actual value, so a zero-demand day has no defined
+    percentage error. Those days are left out of the mean. Returns
+    ``(mape, n_excluded)``; ``mape`` is NaN when every actual is zero.
+    """
+    y_true = np.asarray(y_true, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
+    nonzero = y_true != 0
+    n_excluded = int(np.count_nonzero(~nonzero))
+    if not nonzero.any():
+        return float("nan"), n_excluded
+    errors = np.abs((y_true[nonzero] - y_pred[nonzero]) / y_true[nonzero])
+    return float(np.mean(errors) * 100), n_excluded
+
 class AllSKUForecastingEngine:
     def __init__(self, random_seed=42):
         """Initialize forecasting engine with a random seed for reproducibility."""
@@ -354,13 +370,13 @@ class AllSKUForecastingEngine:
                 y_pred = model.predict(X_test)
                 mae = mean_absolute_error(y_test, y_pred)
                 rmse = np.sqrt(mean_squared_error(y_test, y_pred))
-                mape = np.mean(np.abs((y_test - y_pred) / y_test)) * 100
+                mape, _ = mape_excluding_zero_actuals(y_test, y_pred)
                 
                 model_metrics[name] = {
                     'mae': mae,
                     'rmse': rmse,
                     'mape': mape,
-                    'accuracy': max(0, 100 - mape)
+                    'accuracy': max(0, 100 - mape) if np.isfinite(mape) else 0
                 }
             except Exception as e:
                 print(f"❌ Error calculating metrics for {name}: {e}")
