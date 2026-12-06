@@ -181,6 +181,99 @@ def test_parse_legacy_text_protocol():
     assert result.output["recommendation"]["action"] == "reallocate_workers"
 
 
+class _AIMsg(_Msg):
+    """Stand-in for an AIMessage carrying the gateway's finish_reason."""
+
+    type = "ai"
+
+    def __init__(self, content: str, finish_reason: str | None) -> None:
+        super().__init__(content)
+        self.response_metadata = {"finish_reason": finish_reason}
+
+
+def _parse_messages(messages: list, step: SOPStep) -> StepResult:
+    return _parse_step_response(
+        messages=messages,
+        step=step,
+        attempt=1,
+        started_at=datetime.now(timezone.utc),
+        trace_id="trace-1",
+    )
+
+
+def test_parse_unstructured_prose_is_not_completed():
+    """Prose with no JSON, no hand-off and no escalation has not shown completion."""
+    step = SOPStep(id="a", action="no_op")
+
+    result = _parse("Primary constraint identified: LABOR.", step)
+
+    assert result.status is StepStatus.FAILED
+    assert "requested step output format" in result.error
+
+
+def test_parse_empty_reply_is_not_completed():
+    step = SOPStep(id="a", action="no_op")
+
+    result = _parse_messages([], step)
+
+    assert result.status is StepStatus.FAILED
+    assert result.error == "model returned an empty reply"
+
+
+def test_parse_unknown_structured_status_is_not_completed():
+    step = SOPStep(id="a", action="no_op")
+    text = json.dumps({"step_id": "a", "status": "in_progress", "output": {"x": 1}})
+
+    result = _parse(text, step)
+
+    assert result.status is StepStatus.FAILED
+    assert "unknown step status" in result.error
+
+
+@pytest.mark.parametrize("finish_reason", ["length", "content_filter"])
+def test_parse_reply_cut_short_is_not_completed(finish_reason):
+    """A reply that stopped early is FAILED even if it parses as completed."""
+    step = SOPStep(id="a", action="no_op")
+    text = json.dumps({"step_id": "a", "status": "completed", "output": {"x": 1}})
+
+    result = _parse_messages([_AIMsg(text, finish_reason)], step)
+
+    assert result.status is StepStatus.FAILED
+    assert finish_reason in result.error
+    assert result.evidence[0].metadata["finish_reason"] == finish_reason
+
+
+def test_parse_completed_reply_with_stop_finish_is_completed():
+    step = SOPStep(id="a", action="no_op")
+    text = json.dumps({"step_id": "a", "status": "completed", "output": {"x": 1}})
+
+    result = _parse_messages([_AIMsg(text, "stop")], step)
+
+    assert result.status is StepStatus.COMPLETED
+
+
+async def test_unstructured_reply_does_not_advance_a_step_without_completion_spec(
+    definition, context
+):
+    """With no completion spec LEGACY_SUCCESS applies, so the parser must not say COMPLETED."""
+    step = SOPStep(id="a", action="no_op")
+    prose = _parse("Labor assessment complete. 3 workers available.", step)
+
+    class _Executor:
+        RUNTIME_NAME = "deep_agents"
+
+        async def execute_step(self, **kwargs):
+            return prose
+
+    engine = SOPEngine(executor=_Executor())
+    state = await engine.run_procedure(
+        definition=definition, sop=make_sop([step]),
+        agent_task_id="t", context=context,
+    )
+
+    assert state.status is ProcedureStatus.FAILED
+
+
 def test_parse_drops_chain_of_thought():
     """A model that volunteers its reasoning must not get it into the record."""
     step = SOPStep(id="a", action="no_op")

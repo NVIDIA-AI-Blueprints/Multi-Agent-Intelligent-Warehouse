@@ -356,6 +356,18 @@ try:
         # AIMessage, ToolMessage, FunctionMessage, etc.
         return "assistant"
 
+    def _ai_message(response: Any) -> AIMessage:
+        """Wrap a ModelResponse, keeping its finish_reason.
+
+        The step parser reads ``response_metadata["finish_reason"]`` so that a
+        reply cut at the token limit (``length``) or by a filter
+        (``content_filter``) is not taken as a finished step.
+        """
+        return AIMessage(
+            content=response.content,
+            response_metadata={"finish_reason": response.finish_reason},
+        )
+
     class MAIWModelGatewayChat(BaseChatModel):
         """
         LangChain-compatible BaseChatModel backed by MAIW ModelGateway.
@@ -376,6 +388,7 @@ try:
                 → ModelRequest(task, messages, reasoning, risk_level, trace_id)
                 → gateway.generate(request)  → ModelResponse
                 → ModelResponse.content      → AIMessage.content → ChatResult
+                → ModelResponse.finish_reason → AIMessage.response_metadata
         """
 
         model_name: str = "maiw-gateway"
@@ -470,9 +483,7 @@ try:
                 response = future.result()  # ModelResponse — raises on gateway failure
 
             return ChatResult(
-                generations=[
-                    ChatGeneration(message=AIMessage(content=response.content))
-                ]
+                generations=[ChatGeneration(message=_ai_message(response))]
             )
 
         async def _agenerate(
@@ -525,9 +536,7 @@ try:
             response = await self.model_gateway.generate(request)
 
             return ChatResult(
-                generations=[
-                    ChatGeneration(message=AIMessage(content=response.content))
-                ]
+                generations=[ChatGeneration(message=_ai_message(response))]
             )
 
         def _mock_response(self, prompt: str) -> str:
