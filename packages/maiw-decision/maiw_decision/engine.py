@@ -40,7 +40,7 @@ from .models import (
     DecisionResult,
 )
 
-_ENGINE_VERSION = "1.1.0"
+_ENGINE_VERSION = "1.2.0"
 
 # Every DecisionAuditRecord is logged here as one JSON line, from _build(), so
 # no caller can drop it. Route or retain this logger to keep decisions for
@@ -375,6 +375,11 @@ class DecisionEngine:
         """
         Return REQUIRES_FRESH_STATE if equipment state is absent or stale.
 
+        Staleness is recomputed from ``observed_at`` at evaluation time, so
+        time spent between the read and this decision (agent reasoning,
+        waiting for approval) counts toward the age. ``observed_at`` is
+        wall-clock UTC, so this uses the wall clock, not ``self._clock``.
+
         Returns None if state is acceptable.
         """
         snapshot = request.state
@@ -394,9 +399,10 @@ class DecisionEngine:
             )
             return DecisionOutcome.REQUIRES_FRESH_STATE
 
-        if snapshot.is_equipment_stale():
-            age_ms = snapshot.equipment_age_ms() or 0
-            stale_after_ms = snapshot.state.equipment.freshness.stale_after_ms
+        freshness = snapshot.state.equipment.freshness.as_of(datetime.now(timezone.utc))
+        if snapshot.is_equipment_stale() or freshness.stale:
+            age_ms = max(freshness.age_ms or 0, snapshot.equipment_age_ms() or 0)
+            stale_after_ms = freshness.stale_after_ms
             violations.append(
                 ConstraintViolation(
                     rule="state.equipment_stale",
@@ -407,6 +413,8 @@ class DecisionEngine:
                     details={
                         "age_ms": age_ms,
                         "stale_after_ms": stale_after_ms,
+                        "observed_at": freshness.observed_at.isoformat(),
+                        "observed_at_basis": freshness.observed_at_basis,
                         "snapshot_id": snapshot.snapshot_id,
                     },
                 )

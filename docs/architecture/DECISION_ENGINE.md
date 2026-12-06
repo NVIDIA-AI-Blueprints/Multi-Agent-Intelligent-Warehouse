@@ -46,7 +46,7 @@ Rules are evaluated in sequence; the first matching rule determines the outcome.
 |---|------|---------|
 | 1 | `risk_level == READ_ONLY` | `APPROVED` immediately — read actions bypass all checks |
 | 2 | `domain == equipment` + `asset_id` provided + equipment state **absent** | `REQUIRES_FRESH_STATE` |
-| 3 | `domain == equipment` + `asset_id` provided + equipment state **stale** | `REQUIRES_FRESH_STATE` |
+| 3 | `domain == equipment` + `asset_id` provided + equipment state **stale** (age recomputed from `observed_at` at evaluation time) | `REQUIRES_FRESH_STATE` |
 | 4 | `domain == equipment` + `asset_id` provided + **asset not in snapshot** | `REJECTED` |
 | 4b | `schedule_maintenance` + engine **clock configured** + `scheduled_for` missing, not ISO-8601, or **before the clock's now** | `REJECTED` (`maintenance.scheduled_for_invalid` / `maintenance.scheduled_for_past`) |
 | 5 | `risk_level == LOW` + `requires_approval == False` | `APPROVED` |
@@ -112,7 +112,7 @@ audit.proposal_id # cross-references ActionProposal.proposal_id
 audit.snapshot_id # the exact state version evaluated
 audit.outcome # DecisionOutcome value
 audit.violation_rules # ["equipment.asset_not_found"]
-audit.engine_version # "1.1.0"
+audit.engine_version # "1.2.0"
 audit.trace_id # propagated from DecisionRequest
 ```
 
@@ -191,3 +191,4 @@ Classification: COMPATIBILITY_ONLY
 | `1.0.0` | Initial: READ_ONLY bypass, freshness check, asset-not-found, approval threshold |
 | `1.0.0` () | State drift documentation: `STATE_DRIFT_PROTECTION = LIMITED`; `warehouse_id` propagation fix |
 | `1.1.0` | Optional `clock`; rule 4b rejects a `schedule_maintenance` slot that is unparseable or in the past, at evaluation and at authorization (#259) |
+| `1.2.0` | Rule 3 recomputes equipment staleness from `observed_at` (wall clock) when the engine runs, at evaluation and at authorization, instead of using the age stored at read time |

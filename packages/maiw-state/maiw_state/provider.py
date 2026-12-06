@@ -253,6 +253,8 @@ class WarehouseStateProvider:
             raise StateAssemblyError("equipment", str(exc), cause=exc) from exc
         latency_ms = (time.monotonic() - t0) * 1000
 
+        # The result carries no source timestamp, so freshness is stamped at
+        # read time (observed_at_basis="read").
         freshness = StateFreshness.now(stale_after_ms=requirements.max_age_ms)
         state = EquipmentState.from_status_result(
             warehouse_id, result, freshness=freshness
@@ -310,7 +312,18 @@ class WarehouseStateProvider:
             raise StateAssemblyError("inventory", str(exc), cause=exc) from exc
         latency_ms = (time.monotonic() - t0) * 1000
 
-        freshness = StateFreshness.now(stale_after_ms=requirements.max_age_ms)
+        read_at = datetime.now(timezone.utc)
+        # InventoryLookupResult carries the source system's own timestamp:
+        # age the data from it, not from the moment it was read.
+        source_observed_at = getattr(result, "observed_at", None)
+        if isinstance(source_observed_at, datetime):
+            freshness = StateFreshness.from_observed_at(
+                source_observed_at,
+                snapshot_at=read_at,
+                stale_after_ms=requirements.max_age_ms,
+            )
+        else:
+            freshness = StateFreshness.now(stale_after_ms=requirements.max_age_ms)
         state = InventoryState.from_lookup_result(
             warehouse_id, result, freshness=freshness
         )
@@ -321,7 +334,7 @@ class WarehouseStateProvider:
             server="inventory-mcp",
             provider=type(self._inventory_skill).__name__,
             source=StateSource.MCP,
-            observed_at=freshness.observed_at,
+            observed_at=read_at,
             latency_ms=latency_ms,
         )
         return state, prov
@@ -369,6 +382,8 @@ class WarehouseStateProvider:
             raise StateAssemblyError("labor", str(exc), cause=exc) from exc
         latency_ms = (time.monotonic() - t0) * 1000
 
+        # The result carries no source timestamp, so freshness is stamped at
+        # read time (observed_at_basis="read").
         freshness = StateFreshness.now(stale_after_ms=requirements.max_age_ms)
         state = LaborState.from_capacity_result(
             warehouse_id, result, freshness=freshness
@@ -428,6 +443,8 @@ class WarehouseStateProvider:
             raise StateAssemblyError("waves", str(exc), cause=exc) from exc
         latency_ms = (time.monotonic() - t0) * 1000
 
+        # The result carries no source timestamp, so freshness is stamped at
+        # read time (observed_at_basis="read").
         freshness = StateFreshness.now(stale_after_ms=requirements.max_age_ms)
         state = WaveState.from_get_result(warehouse_id, result, freshness=freshness)
 

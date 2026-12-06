@@ -261,6 +261,69 @@ class TestFreshnessChecks:
         # No asset_id → freshness not checked → falls through to approval rule
         assert result.outcome == DecisionOutcome.REQUIRES_HUMAN_APPROVAL
 
+    def _snapshot_read_seconds_ago(self, seconds: int) -> WarehouseStateSnapshot:
+        """Equipment state that was fresh when read, *seconds* ago."""
+        freshness = StateFreshness.now(stale_after_ms=30_000).model_copy(
+            update={
+                "observed_at": datetime.now(timezone.utc) - timedelta(seconds=seconds)
+            }
+        )
+        assert freshness.stale is False and freshness.age_ms == 0
+        asset = EquipmentAssetSummary(
+            asset_id="FL-001",
+            equipment_type="forklift",
+            model="FL-3000",
+            zone="ZONE-A",
+            status="available",
+        )
+        equipment = EquipmentState(
+            warehouse_id="wh-1", assets=[asset], total_count=1, freshness=freshness
+        )
+        state = WarehouseState(
+            warehouse_id="wh-1",
+            observed_at=freshness.observed_at,
+            equipment=equipment,
+        )
+        return WarehouseStateSnapshot.seal(state)
+
+    def test_state_read_before_threshold_is_stale_at_evaluation(self):
+        # Read 60 s ago with a 30 s threshold: fresh at read time, stale now.
+        snap = self._snapshot_read_seconds_ago(60)
+        proposal = _make_proposal(
+            parameters={"asset_id": "FL-001"}, risk_level=RiskLevel.MEDIUM
+        )
+        result, _ = DecisionEngine().evaluate(_make_request(proposal, snap))
+        assert result.outcome == DecisionOutcome.REQUIRES_FRESH_STATE
+        (violation,) = [
+            v for v in result.violations if v.rule == "state.equipment_stale"
+        ]
+        assert violation.details["age_ms"] >= 60_000
+        assert violation.details["observed_at_basis"] == "read"
+
+    def test_state_aged_past_threshold_blocks_authorization(self):
+        from maiw_decision.approval import InMemoryApprovalStore
+
+        snap = self._snapshot_read_seconds_ago(60)
+        proposal = _make_proposal(
+            parameters={"asset_id": "FL-001"}, risk_level=RiskLevel.MEDIUM
+        )
+        store = InMemoryApprovalStore()
+        record = store.create(proposal_id=proposal.proposal_id, decision_id="d-1")
+        approval = store.approve(record.approval_id, approved_by="supervisor")
+
+        result, _ = DecisionEngine().authorize_with_approval(
+            _make_request(proposal, snap), approval
+        )
+        assert result.outcome == DecisionOutcome.REQUIRES_FRESH_STATE
+
+    def test_recently_read_state_passes_freshness(self):
+        snap = self._snapshot_read_seconds_ago(5)
+        proposal = _make_proposal(
+            parameters={"asset_id": "FL-001"}, risk_level=RiskLevel.MEDIUM
+        )
+        result, _ = DecisionEngine().evaluate(_make_request(proposal, snap))
+        assert result.outcome == DecisionOutcome.REQUIRES_HUMAN_APPROVAL
+
 
 # ---------------------------------------------------------------------------
 # Asset not found → REJECTED
