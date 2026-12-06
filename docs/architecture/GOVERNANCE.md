@@ -207,11 +207,13 @@ When `DecisionEngine` returns `REQUIRES_HUMAN_APPROVAL`:
 ApprovalState: PENDING
     ↓ (operator approves via UI or POST /api/v1/demo/approve)
 ApprovalState: APPROVED
-    ↓ (ActionExecutor.execute() calls consume())
+    ↓ (POST /api/v1/demo/approve calls consume() before ActionExecutor.execute())
 ApprovalState: CONSUMED
 ```
 
 Other transitions: `REJECTED` (operator rejects), `EXPIRED` (TTL exceeded — default 3600 s).
+`consume()` checks the TTL too: an approval that expires before it is consumed moves to
+`EXPIRED` and nothing executes. A consumed approval stays `CONSUMED` even if the execution fails.
 
 **Approval properties:**
 - **Explicit** — requires an active human decision, not implicit model confidence

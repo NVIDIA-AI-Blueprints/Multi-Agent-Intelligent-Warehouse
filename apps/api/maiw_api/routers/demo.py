@@ -1222,10 +1222,11 @@ async def approve_proposal(request: ApproveRequest):
     Phase 10E Batch 2:
     - Deserializes the original ActionProposal (same proposal_id, audit chain intact).
     - Transitions the pre-created ApprovalRecord from PENDING → APPROVED via store.
-    - Consumes the approval after successful execution (APPROVED → CONSUMED).
+    - Consumes the approval before execution (APPROVED → CONSUMED); it stays
+      consumed whatever the execution outcome.
     - No post-construction trace injection.
     """
-    from maiw_decision.models import DecisionOutcome, DecisionRequest
+    from maiw_decision.models import ApprovalState, DecisionOutcome, DecisionRequest
     from maiw_decision.approval import ApprovalAlreadyDecided, ApprovalExpired, ApprovalNotFound
     from maiw_decision.proposal import ActionProposal
     from maiw_api.demo.events import ScenarioEvent
@@ -1355,14 +1356,29 @@ async def approve_proposal(request: ApproveRequest):
     _pre_kpi = DemoKPIEngine(ctrl.world, ctrl._last_analyze_wall_time).compute()
     _pre_kpi_dict = _pre_kpi.to_dict()
 
+    # Consume the approval before the write — APPROVED → CONSUMED.  consume()
+    # re-checks state and expiry in the same step, so an approval that expired
+    # or was used since it was authorized above never reaches the executor.
+    # Once consumed it stays consumed whatever the execution does.
+    if ctrl.approval_store.consume(approval_id) is None:
+        record = ctrl.approval_store.get(approval_id)
+        if record is not None and record.state == ApprovalState.EXPIRED:
+            ctrl.record_approval_outcome(request.pending_id, "expired")
+            raise HTTPException(
+                status_code=410,
+                detail=f"Approval expired before execution: approval_id={approval_id}",
+            )
+        state = record.state.value if record is not None else "not_found"
+        raise HTTPException(
+            status_code=409,
+            detail=f"Approval is no longer usable: approval_id={approval_id} state={state}",
+        )
+
     try:
         exec_result = await executor.execute(proposal, auth_result, trace_id=trace_id)
     except Exception as exc:
+        ctrl.record_approval_outcome(request.pending_id, "execution_error")
         return {"ok": False, "status": "execution_error", "reason": str(exc)}
-
-    # Consume the approval after the execution attempt — APPROVED → CONSUMED
-    # (single-use guarantee closes, whatever the outcome).
-    ctrl.approval_store.consume(approval_id)
 
     outcome = _outcome_label(exec_result)
     error_code = _error_code(exec_result)

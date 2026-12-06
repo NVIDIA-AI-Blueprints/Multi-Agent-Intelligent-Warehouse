@@ -714,7 +714,8 @@ class DemoScenarioController:
         """Track the terminal outcome of a pending_id for observe_outcome queries.
 
         outcome: 'rejected' | 'expired' | 'blocked' (refused before any write:
-        an earlier write to the target is unresolved) | the canonical execution
+        an earlier write to the target is unresolved) | 'execution_error' (the
+        executor raised; its guards raise before any write) | the canonical execution
         outcome ('executed' | 'no_op' | 'unknown' | 'failed' | 'conflict' |
         'deferred').  Only 'executed' means the mutation is confirmed.
         Called by the demo router after the approval lifecycle completes.

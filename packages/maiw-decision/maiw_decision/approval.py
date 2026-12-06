@@ -160,12 +160,25 @@ class InMemoryApprovalStore:
 
         Returns the record if the transition succeeded; None if the record
         was not in APPROVED state (already consumed, rejected, expired, or
-        not found). Never raises — callers must check the return value.
+        not found) or its TTL has elapsed. An APPROVED record past
+        ``expires_at`` moves to EXPIRED instead. Never raises — callers must
+        check the return value.
+
+        Call it before the write it authorizes, not after: the state and
+        expiry check and the transition happen in this one call.
 
         SINGLE-PROCESS SAFETY: no await between check and state assignment.
         """
         record = self._store.get(approval_id)
         if record is None or record.state != ApprovalState.APPROVED:
+            return None
+        if record.expires_at and datetime.now(timezone.utc) > record.expires_at:
+            record.state = ApprovalState.EXPIRED
+            logger.info(
+                "ApprovalStore.consume: approval_id=%s expired at %s → EXPIRED",
+                approval_id,
+                record.expires_at.isoformat(),
+            )
             return None
         record.state = ApprovalState.CONSUMED
         logger.info("ApprovalStore.consume: approval_id=%s → CONSUMED", approval_id)
