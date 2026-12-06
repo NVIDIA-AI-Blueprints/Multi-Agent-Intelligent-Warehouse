@@ -20,6 +20,8 @@ idempotency_key : Identity of the intended logical mutation. Caller-supplied via
                   ActionProposal.idempotency_key. Same key + same capability =
                   same logical operation; re-submission does not produce a second
                   physical mutation.
+                  The same key with different proposal parameters is not a retry:
+                  the executor refuses it (IDEMPOTENCY_KEY_PARAMETER_MISMATCH).
 
 Unresolved-target guard (v2.0.1 round 3, NEW3-P1-02)
 ---------------------------------------------------
@@ -35,6 +37,7 @@ survive a process crash / restart.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -51,6 +54,14 @@ if TYPE_CHECKING:
     pass
 
 logger = logging.getLogger(__name__)
+
+
+def parameters_fingerprint(parameters: Any) -> str:
+    """SHA-256 of the canonical JSON of ``parameters`` (sorted keys, no spaces)."""
+    canonical = json.dumps(
+        parameters, sort_keys=True, separators=(",", ":"), default=str
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 @dataclass
@@ -70,6 +81,10 @@ class ExecutionRecord:
     # True when the record was found in flight after a restart and turned into
     # UNKNOWN (the process died while the write may have been on the wire).
     recovered_after_restart: bool = False
+    # Stable hash of the proposal parameters this record was begun with. Lets
+    # the executor tell a true retry from a reused idempotency key. None for
+    # records written before the field existed.
+    parameters_hash: str | None = None
 
     @property
     def domain(self) -> str:
@@ -150,6 +165,7 @@ class ExecutionRegistry:
         capability: str,
         proposal_id: str,
         intent: ExecutionIntent | None = None,
+        parameters_hash: str | None = None,
     ) -> ExecutionRecord | None:
         """
         Register the start of a new execution attempt.
@@ -160,6 +176,10 @@ class ExecutionRegistry:
             Compact immutable snapshot of write intent. Stored in the
             ExecutionRecord so reconciliation has everything it needs without
             a reference back to the original ActionProposal.
+        parameters_hash : str | None
+            Hash of the proposal parameters (``parameters_fingerprint``).
+            Stored so the caller can compare it with a later attempt that
+            reuses the same idempotency key.
 
         Returns
         -------
@@ -218,6 +238,7 @@ class ExecutionRegistry:
             proposal_id=proposal_id,
             started_at=datetime.now(timezone.utc),
             intent=intent,
+            parameters_hash=parameters_hash,
         )
         self._by_execution_id[execution_id] = record
         if idempotency_key is not None:
@@ -376,6 +397,7 @@ def _record_to_dict(record: ExecutionRecord) -> dict[str, Any]:
             else None
         ),
         "recovered_after_restart": record.recovered_after_restart,
+        "parameters_hash": record.parameters_hash,
     }
 
 
@@ -409,6 +431,7 @@ def _record_from_dict(data: dict[str, Any]) -> ExecutionRecord:
             else None
         ),
         recovered_after_restart=bool(data.get("recovered_after_restart")),
+        parameters_hash=data.get("parameters_hash"),
     )
 
 
@@ -498,9 +521,15 @@ class JsonFileExecutionRegistry(ExecutionRegistry):
         capability: str,
         proposal_id: str,
         intent: ExecutionIntent | None = None,
+        parameters_hash: str | None = None,
     ) -> ExecutionRecord | None:
         existing = super().begin(
-            execution_id, idempotency_key, capability, proposal_id, intent=intent
+            execution_id,
+            idempotency_key,
+            capability,
+            proposal_id,
+            intent=intent,
+            parameters_hash=parameters_hash,
         )
         if existing is None:
             # Persist BEFORE the caller dispatches the write.

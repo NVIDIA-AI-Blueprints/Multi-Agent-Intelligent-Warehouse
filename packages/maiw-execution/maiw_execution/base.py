@@ -128,7 +128,7 @@ from maiw_mcp.write_disposition import (
 
 from .outcome import AmbiguousWriteError, ExecutionOutcome
 from .reconciliation import ExecutionIntent
-from .registry import ExecutionRecord, ExecutionRegistry
+from .registry import ExecutionRecord, ExecutionRegistry, parameters_fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -225,6 +225,19 @@ DISPATCH_UNREADABLE_RESPONSE = "dispatched_unreadable_response"
 DISPATCH_MUTATION_KNOWN = "dispatched_mutation_known"
 DISPATCH_RESPONSE_RECEIVED = "dispatched_response_received"
 DISPATCH_UNKNOWN = "unknown"
+
+
+def _key_reused_with_other_parameters(
+    existing: ExecutionRecord, proposal: ActionProposal, parameters_hash: str
+) -> bool:
+    """True when ``existing`` holds this key and capability with other parameters."""
+    return (
+        proposal.idempotency_key is not None
+        and existing.idempotency_key == proposal.idempotency_key
+        and existing.capability == proposal.action
+        and existing.parameters_hash is not None
+        and existing.parameters_hash != parameters_hash
+    )
 
 
 def _dispatch_status(exc: BaseException) -> str:
@@ -509,13 +522,21 @@ class BaseActionExecutor:
 
         # Idempotency check — single-process guard
         if self._registry is not None:
+            parameters_hash = parameters_fingerprint(proposal.parameters)
             existing = self._registry.begin(
                 execution_id,
                 proposal.idempotency_key,
                 proposal.action,
                 proposal.proposal_id,
                 intent=intent,
+                parameters_hash=parameters_hash,
             )
+            if existing is not None and _key_reused_with_other_parameters(
+                existing, proposal, parameters_hash
+            ):
+                return self._idempotency_mismatch_result(
+                    existing, proposal, decision, execution_id, trace_id
+                )
             if existing is not None:
                 return self._idempotent_result(
                     existing, proposal, decision, execution_id, trace_id
@@ -697,6 +718,40 @@ class BaseActionExecutor:
             self._registry.complete(execution_id, outcome, result)
 
         return result
+
+    def _idempotency_mismatch_result(
+        self,
+        existing: "ExecutionRecord",
+        proposal: ActionProposal,
+        decision: DecisionResult,
+        current_execution_id: str,
+        trace_id: str | None,
+    ) -> ActionExecutionResult:
+        """Refuse a reused idempotency key whose parameters differ; nothing is written."""
+        logger.warning(
+            "%s: idempotency_key=%r for %s was first used with different "
+            "parameters (prior execution_id=%s); refusing, nothing written",
+            type(self).__name__,
+            proposal.idempotency_key,
+            proposal.action,
+            existing.execution_id,
+        )
+        return ActionExecutionResult(
+            execution_id=current_execution_id,
+            outcome=ExecutionOutcome.FAILED,
+            action=proposal.action,
+            proposal_id=proposal.proposal_id,
+            decision_id=decision.result_id,
+            error_code="IDEMPOTENCY_KEY_PARAMETER_MISMATCH",
+            error_message=(
+                "This idempotency key was already used with different "
+                "parameters; use a new key for a different request"
+            ),
+            backend_response={"original_execution_id": existing.execution_id},
+            trace_id=trace_id,
+            physical_mutation_occurred=False,
+            dispatch_status=DISPATCH_NOT_DISPATCHED,
+        )
 
     def _idempotent_result(
         self,
