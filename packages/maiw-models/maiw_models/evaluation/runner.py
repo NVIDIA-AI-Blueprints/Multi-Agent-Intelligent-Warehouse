@@ -51,7 +51,9 @@ Usage:
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
+import json
 import logging
 from datetime import datetime, timezone
 from typing import Any
@@ -76,7 +78,7 @@ from .fixtures import (
     FIXTURE_DATASET_ID,
     FIXTURE_DATAPACK_CHECKSUM,
 )
-from .graders import EvaluationGrader, default_graders, run_graders
+from .graders import EvaluationGrader, default_graders, graders_version, run_graders
 from .models import EvaluationCase, make_evaluation_run_key
 
 logger = logging.getLogger(__name__)
@@ -245,6 +247,15 @@ class EvaluationRunner:
         request_template = _make_request_from_case(case, messages, deployment_mode)
 
         prompt_hash = hashlib.sha256(case.prompt.encode()).hexdigest()
+        # The rest of what changes a result: the exact messages (system prompt
+        # included), the whole case (expectations the graders check), the graders.
+        messages_hash = hashlib.sha256(
+            json.dumps(messages, sort_keys=True).encode()
+        ).hexdigest()
+        case_hash = hashlib.sha256(
+            json.dumps(dataclasses.asdict(case), sort_keys=True, default=str).encode()
+        ).hexdigest()
+        grader_version = graders_version(self._graders)
         effective_scenario_id = scenario_id or case.case_id
         effective_context_id = context_snapshot_id or case.context_snapshot_id
 
@@ -274,6 +285,10 @@ class EvaluationRunner:
                 deployment_id=deployment_mode.value,
                 context_snapshot_id=effective_context_id,
                 warehouse_state_snapshot_id=warehouse_state_snapshot_id,
+                messages_hash=messages_hash,
+                case_hash=case_hash,
+                grader_version=grader_version,
+                semantic_checksum=semantic_checksum,
             )
 
             # Forced-model evaluation — no fallback.

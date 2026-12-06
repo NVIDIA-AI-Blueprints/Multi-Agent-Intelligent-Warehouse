@@ -48,6 +48,8 @@ These changes reduce false negatives without increasing false positives (§15).
 
 from __future__ import annotations
 
+import hashlib
+import inspect
 import json
 import re
 from typing import Protocol, runtime_checkable
@@ -734,3 +736,24 @@ def run_graders(
     if graders is None:
         graders = default_graders()
     return [g.grade(case, result) for g in graders]
+
+
+def graders_version(graders: list[EvaluationGrader] | None = None) -> str:
+    """
+    Fingerprint of the graders that score a run, for the evaluation run key.
+
+    Hashes the module-level source of each grader's class, in order, so editing
+    a grader (or the helpers it shares) changes the fingerprint.  Falls back to
+    the class name where source is not available.
+    """
+    if graders is None:
+        graders = default_graders()
+    parts: list[str] = []
+    for g in graders:
+        cls = type(g)
+        try:
+            src = inspect.getsource(cls)
+        except (OSError, TypeError):
+            src = ""
+        parts.append(f"{cls.__module__}.{cls.__qualname__}\n{src}")
+    return "sha256:" + hashlib.sha256("\n--\n".join(parts).encode("utf-8")).hexdigest()
