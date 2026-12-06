@@ -849,6 +849,7 @@ async def _build_and_execute_proposal(
                 ),
                 warehouse_id=warehouse_id,
                 proposal_data=proposal.model_dump(mode="json"),
+                snapshot_id=snapshot.snapshot_id,
             )
         return {
             "status": result.outcome.value,

@@ -202,6 +202,8 @@ class DecisionEngine:
         1. ApprovalRecord binds to the correct proposal_id.
         1b. If expected_decision_id provided: decision_id binding check.
         1c. If both warehouse_ids set: warehouse binding check.
+        1d. If the approval has a proposal_hash: the proposal's action, domain
+            and parameters still hash to it.
         2. Approval has not expired.
         3. Approval is not a rejection (state == APPROVED).
         4. Hard constraints still pass (equipment freshness, asset presence,
@@ -283,6 +285,29 @@ class DecisionEngine:
                         details={
                             "approval_warehouse_id": approval.warehouse_id,
                             "proposal_warehouse_id": proposal_wh,
+                        },
+                    )
+                )
+                return self._build(
+                    request=request,
+                    outcome=DecisionOutcome.REJECTED,
+                    violations=violations,
+                )
+
+        # Check 1d: the proposal is the one that was approved
+        if approval.proposal_hash is not None:
+            proposal_hash = proposal.content_hash()
+            if proposal_hash != approval.proposal_hash:
+                violations.append(
+                    ConstraintViolation(
+                        rule="approval.proposal_changed",
+                        message=(
+                            "Proposal action or parameters changed since approval "
+                            f"approval_id={approval.approval_id!r} was created"
+                        ),
+                        details={
+                            "approval_proposal_hash": approval.proposal_hash,
+                            "proposal_hash": proposal_hash,
                         },
                     )
                 )

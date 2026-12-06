@@ -51,6 +51,8 @@ class ApprovalStore(Protocol):
         trace_id: str | None = None,
         authority_type: AuthorityType = AuthorityType.HUMAN,
         ttl_seconds: int | None = None,
+        proposal_hash: str | None = None,
+        snapshot_id: str | None = None,
     ) -> ApprovalRecord: ...
 
     def get(self, approval_id: str) -> ApprovalRecord | None: ...
@@ -86,6 +88,8 @@ class InMemoryApprovalStore:
         trace_id: str | None = None,
         authority_type: AuthorityType = AuthorityType.HUMAN,
         ttl_seconds: int | None = None,
+        proposal_hash: str | None = None,
+        snapshot_id: str | None = None,
     ) -> ApprovalRecord:
         ttl = ttl_seconds if ttl_seconds is not None else self._default_ttl
         expires_at = datetime.now(timezone.utc) + timedelta(seconds=ttl)
@@ -97,13 +101,17 @@ class InMemoryApprovalStore:
             authority_type=authority_type,
             state=ApprovalState.PENDING,
             expires_at=expires_at,
+            proposal_hash=proposal_hash,
+            snapshot_id=snapshot_id,
         )
         self._store[record.approval_id] = record
         logger.info(
-            "ApprovalStore.create: approval_id=%s proposal_id=%s decision_id=%s expires_at=%s",
+            "ApprovalStore.create: approval_id=%s proposal_id=%s decision_id=%s "
+            "snapshot_id=%s expires_at=%s",
             record.approval_id,
             proposal_id,
             decision_id,
+            snapshot_id,
             expires_at.isoformat(),
         )
         return record

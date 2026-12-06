@@ -34,6 +34,8 @@ Out of scope for Phase 3
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
@@ -105,6 +107,21 @@ class ActionProposal(BaseModel):
     )
     trace_id: str | None = Field(default=None)
     proposed_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    def content_hash(self) -> str:
+        """
+        SHA-256 of what the write would do: ``action``, ``domain`` and
+        ``parameters``, as canonical JSON.
+
+        An approval records this hash when it is created, and
+        ``DecisionEngine.authorize_with_approval`` refuses a proposal whose
+        hash no longer matches it.
+        """
+        payload = self.model_dump(
+            mode="json", include={"action", "domain", "parameters"}
+        )
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     @classmethod
     def for_equipment_assign(
