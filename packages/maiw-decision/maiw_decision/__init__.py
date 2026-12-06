@@ -9,9 +9,10 @@ Public surface
     RiskLevel               Risk classification enum (moved from maiw-mcp)
     DecisionEngine          Pure in-memory rule evaluator
     DecisionRequest         Input: ActionProposal + WarehouseStateSnapshot
-    DecisionResult          Output: outcome + violations
+    DecisionResult          Output: outcome + violations + rules not checked
     DecisionOutcome         Enum: APPROVED | REJECTED | REQUIRES_HUMAN_APPROVAL | REQUIRES_FRESH_STATE
     ConstraintViolation     Single violated rule
+    UncheckedRule           A rule that applied but could not be evaluated
     DecisionAuditRecord     Structured log entry per evaluation
     ApprovalRecord          Approval evidence model (Phase 10E Batch 2)
     ApprovalState           Enum: PENDING | APPROVED | REJECTED | EXPIRED | CONSUMED
@@ -31,6 +32,7 @@ from .models import (
     DecisionOutcome,
     DecisionRequest,
     DecisionResult,
+    UncheckedRule,
 )
 from .proposal import ActionProposal, RiskLevel
 
@@ -48,4 +50,5 @@ __all__ = [
     "DecisionResult",
     "InMemoryApprovalStore",
     "RiskLevel",
+    "UncheckedRule",
 ]

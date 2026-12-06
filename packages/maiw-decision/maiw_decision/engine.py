@@ -11,10 +11,15 @@ Rules (evaluated in order, first match wins)
 3b. schedule_maintenance whose scheduled_for is missing, unparseable or
     before the engine clock's now → REJECTED (only when a clock is
     configured; see ``DecisionEngine(clock=...)``).
-4. LOW risk + requires_approval=False → APPROVED.
+4. LOW risk + requires_approval=False → APPROVED, unless an equipment rule
+   that applies could not be checked (no asset_id, or schedule_maintenance
+   without a clock) → REQUIRES_HUMAN_APPROVAL.
 5. requires_approval=True (any risk) → REQUIRES_HUMAN_APPROVAL.
 6. MEDIUM / HIGH / CRITICAL risk → REQUIRES_HUMAN_APPROVAL.
 7. Fallback → APPROVED (LOW risk, requires_approval=False, all checks passed).
+
+Every result lists in ``not_checked`` the rules that apply to the proposal
+but could not be evaluated, with the reason, whatever the outcome.
 
 The engine is deliberately small.  It never executes actions, never writes
 to any external system, and has no async I/O.  All evaluation is pure
@@ -38,6 +43,7 @@ from .models import (
     DecisionOutcome,
     DecisionRequest,
     DecisionResult,
+    UncheckedRule,
 )
 
 _ENGINE_VERSION = "1.2.0"
@@ -49,6 +55,17 @@ AUDIT_LOGGER_NAME = "maiw_decision.audit"
 _audit_logger = logging.getLogger(AUDIT_LOGGER_NAME)
 
 _SCHEDULE_MAINTENANCE = "warehouse.equipment.schedule_maintenance"
+
+# Rules reported in DecisionResult.not_checked when they cannot run.
+_RULE_ALL = "decision.all_rules"
+_RULE_DOMAIN_STATE = "state.domain_rules"
+_RULE_EQUIPMENT_FRESHNESS = "state.equipment_freshness"
+_RULE_ASSET_EXISTS = "equipment.asset_exists"
+_RULE_MAINTENANCE_SLOT = "maintenance.scheduled_for"
+# Of those, the ones a LOW-risk proposal may not be auto-approved without.
+_REQUIRED_FOR_AUTO_APPROVAL = frozenset(
+    {_RULE_EQUIPMENT_FRESHNESS, _RULE_ASSET_EXISTS, _RULE_MAINTENANCE_SLOT}
+)
 
 
 class DecisionEngine:
@@ -142,8 +159,30 @@ class DecisionEngine:
                     request=request, outcome=outcome, violations=violations
                 )
 
-        # Rule 4: LOW risk + no approval required → APPROVED
+        # Rule 4: LOW risk + no approval required → APPROVED, unless a rule
+        # that applies could not be checked: then a human decides.
         if proposal.risk_level == RiskLevel.LOW and not proposal.requires_approval:
+            unchecked = [
+                u.rule
+                for u in self._not_checkable(request)
+                if u.rule in _REQUIRED_FOR_AUTO_APPROVAL
+            ]
+            if unchecked:
+                violations.append(
+                    ConstraintViolation(
+                        rule="approval.required_unchecked",
+                        message=(
+                            "risk_level=low, but these rules could not be "
+                            f"checked: {', '.join(unchecked)}; requires human approval"
+                        ),
+                        details={"not_checked": unchecked},
+                    )
+                )
+                return self._build(
+                    request=request,
+                    outcome=DecisionOutcome.REQUIRES_HUMAN_APPROVAL,
+                    violations=violations,
+                )
             return self._build(
                 request=request,
                 outcome=DecisionOutcome.APPROVED,
@@ -476,6 +515,56 @@ class DecisionEngine:
             return DecisionOutcome.REJECTED
         return None
 
+    def _not_checkable(self, request: DecisionRequest) -> list[UncheckedRule]:
+        """
+        List the rules that apply to the proposal but cannot be evaluated.
+
+        Depends only on the proposal and the engine's configuration, not on
+        which rule decided the outcome.
+        """
+        proposal = request.proposal
+        if proposal.risk_level == RiskLevel.READ_ONLY:
+            return [
+                UncheckedRule(
+                    rule=_RULE_ALL,
+                    reason=(
+                        "risk_level=read_only is declared by the proposal; "
+                        "read-only proposals skip every rule"
+                    ),
+                )
+            ]
+        if proposal.domain != "equipment":
+            return [
+                UncheckedRule(
+                    rule=_RULE_DOMAIN_STATE,
+                    reason=f"the engine has no state rules for domain {proposal.domain!r}",
+                )
+            ]
+        unchecked: list[UncheckedRule] = []
+        asset_id = proposal.parameters.get("asset_id")
+        if asset_id is None:
+            unchecked.append(
+                UncheckedRule(
+                    rule=_RULE_EQUIPMENT_FRESHNESS,
+                    reason="no asset_id in the proposal parameters",
+                )
+            )
+        if not asset_id:
+            unchecked.append(
+                UncheckedRule(
+                    rule=_RULE_ASSET_EXISTS,
+                    reason="no asset_id in the proposal parameters",
+                )
+            )
+        if proposal.action == _SCHEDULE_MAINTENANCE and self._clock is None:
+            unchecked.append(
+                UncheckedRule(
+                    rule=_RULE_MAINTENANCE_SLOT,
+                    reason="no clock configured, so scheduled_for is not checked",
+                )
+            )
+        return unchecked
+
     def _build(
         self,
         *,
@@ -488,6 +577,7 @@ class DecisionEngine:
             proposal_id=request.proposal.proposal_id,
             outcome=outcome,
             violations=violations,
+            not_checked=self._not_checkable(request),
             engine_version=_ENGINE_VERSION,
         )
         audit = DecisionAuditRecord.from_result(
