@@ -377,6 +377,12 @@ def test_sandbox_policy_template_documents_layered_enforcement():
     assert "X-Maiw-Operator-Token" in text
 
 
+def test_sandbox_policy_requires_landlock():
+    # best_effort starts the sandbox without filesystem rules when Landlock
+    # is unavailable; the reference policy must fail to start instead.
+    assert _rendered_policy()["landlock"] == {"compatibility": "hard_requirement"}
+
+
 # ── 6. Credential isolation: tooling never hands the write token out ─────────
 
 

@@ -39,8 +39,11 @@ filesystem_policy:
   - /sandbox
   - /tmp
   - /dev/null
+# hard_requirement: if Landlock cannot be applied (kernel without it, or the
+# syscall blocked), the sandbox fails to start.  best_effort would instead run
+# it WITHOUT the filesystem rules above and only log a finding.
 landlock:
-  compatibility: best_effort
+  compatibility: hard_requirement
 network_policies:
   maiw_inference_only:
     name: maiw_inference_only
