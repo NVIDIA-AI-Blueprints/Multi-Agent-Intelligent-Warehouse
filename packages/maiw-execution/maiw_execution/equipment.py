@@ -27,8 +27,9 @@ class EquipmentActionExecutor(BaseActionExecutor):
     Concrete executor for the Equipment domain.
 
     Extends BaseActionExecutor with a state-drift guard (guard 5):
-    checks live asset status against proposal before writing. Best-effort —
-    does not block execution when the state provider is unreachable.
+    checks live asset status against proposal before writing. When a state
+    provider is configured and cannot be read, the write is refused (FAILED,
+    ``NOT_DISPATCHED``) rather than sent unchecked.
 
     Execution routing (by proposal.action):
         warehouse.equipment.assign               → assign_skill
@@ -122,8 +123,19 @@ class EquipmentActionExecutor(BaseActionExecutor):
                 warehouse_id,
                 StateRequirements(equipment=True, equipment_asset_id=asset_id),
             )
-        except Exception:
-            return  # Best-effort: don't block execution when state is unreachable
+        except Exception as exc:
+            # Fail closed: without a live read the guard cannot tell whether
+            # the asset drifted, so nothing is written.
+            logger.warning(
+                "State guard could not read asset %r for proposal %s: %s",
+                asset_id,
+                proposal.proposal_id,
+                exc,
+            )
+            raise WriteNotDispatched(
+                f"asset state unavailable for {asset_id!r}; "
+                f"cannot verify the asset is safe to write: {exc}"
+            ) from exc
         if state.equipment:
             asset = next(
                 (a for a in state.equipment.assets if a.asset_id == asset_id), None
