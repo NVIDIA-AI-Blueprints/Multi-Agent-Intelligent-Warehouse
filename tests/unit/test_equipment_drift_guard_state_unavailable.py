@@ -24,7 +24,7 @@ from maiw_execution import (
 )
 
 
-def _proposal() -> ActionProposal:
+def _proposal(idempotency_key: str | None = None) -> ActionProposal:
     return ActionProposal.for_equipment_assign(
         asset_id="FL-001",
         assignee="worker-42",
@@ -34,6 +34,7 @@ def _proposal() -> ActionProposal:
         notes="test",
         reason="test",
         requested_by="worker-42",
+        idempotency_key=idempotency_key,
     )
 
 
@@ -103,6 +104,29 @@ def test_refused_write_leaves_no_registry_entry():
     provider.get_state = AsyncMock(return_value=MagicMock(equipment=None))
     second = asyncio.run(executor.execute(proposal, decision))
     assert second.outcome == ExecutionOutcome.EXECUTED
+    skill.execute.assert_called_once()
+
+
+def test_retry_of_an_executed_key_replays_while_state_is_unreadable():
+    skill = _assign_skill()
+    proposal = _proposal("key-1")
+    provider = MagicMock()
+    provider.get_state = AsyncMock(return_value=MagicMock(equipment=None))
+    executor = EquipmentActionExecutor(
+        assign_skill=skill, state_provider=provider, registry=ExecutionRegistry()
+    )
+    decision = _decision(proposal)
+
+    first = asyncio.run(executor.execute(proposal, decision))
+    assert first.outcome == ExecutionOutcome.EXECUTED
+
+    # State becomes unreadable; the retry with the same key still replays.
+    provider.get_state = AsyncMock(side_effect=TimeoutError("slow"))
+    retry = asyncio.run(executor.execute(proposal, decision))
+
+    assert retry.outcome == ExecutionOutcome.NO_OP
+    assert retry.backend_response["replayed"] is True
+    assert retry.backend_response["original_execution_id"] == first.execution_id
     skill.execute.assert_called_once()
 
 

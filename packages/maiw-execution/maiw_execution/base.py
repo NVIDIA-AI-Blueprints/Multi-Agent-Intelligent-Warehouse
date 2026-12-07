@@ -498,6 +498,17 @@ class BaseActionExecutor:
         try:
             await self._check_additional_guards(proposal)
         except WriteNotDispatched as exc:
+            # A retry of a key that already ran is answered from the registry
+            # (read only, nothing is sent), as it would be if the guard had
+            # passed. A new write is refused below.
+            if self._registry is not None and proposal.idempotency_key is not None:
+                prior = self._registry.get_by_idempotency_key(
+                    proposal.idempotency_key, proposal.action
+                )
+                if prior is not None:
+                    return self._idempotent_result(
+                        prior, proposal, decision, str(uuid.uuid4()), trace_id
+                    )
             # The guard could not be evaluated, so nothing was sent: a typed
             # FAILED (NOT_DISPATCHED) result, same as an unbuildable request.
             outcome, error_code, mutation = classify_write_failure(exc)
