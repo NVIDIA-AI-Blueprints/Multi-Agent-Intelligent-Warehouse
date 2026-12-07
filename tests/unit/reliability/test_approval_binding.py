@@ -12,10 +12,12 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+import pytest
+
 from maiw_decision.approval import InMemoryApprovalStore
 from maiw_decision.engine import DecisionEngine
 from maiw_decision.models import DecisionOutcome, DecisionRequest
-from maiw_decision.proposal import ActionProposal
+from maiw_decision.proposal import ActionProposal, RiskLevel
 from maiw_state.warehouse import WarehouseStateSnapshot
 
 
@@ -68,6 +70,20 @@ class TestContentHash:
         proposal.action = "warehouse.labor.release"
         assert proposal.content_hash() != before
 
+    @pytest.mark.parametrize(
+        "field, value",
+        [
+            ("idempotency_key", "other-key"),
+            ("risk_level", RiskLevel.LOW),
+            ("requires_approval", False),
+        ],
+    )
+    def test_changes_with_gating_and_dedup_fields(self, field, value):
+        proposal = _labor_proposal()
+        before = proposal.content_hash()
+        setattr(proposal, field, value)
+        assert proposal.content_hash() != before
+
 
 class TestStoreRecordsBinding:
     def test_create_stores_hash_and_snapshot(self):
@@ -104,6 +120,29 @@ class TestEngineEnforcesHash:
         proposal = _labor_proposal()
         record = _approved_record(InMemoryApprovalStore(), proposal)
         proposal.parameters["worker_ids"] = ["W-001", "W-002", "W-003"]
+        request = DecisionRequest(
+            proposal=proposal, state=_fresh_snapshot(), requested_by="ops-lead"
+        )
+        result, _ = DecisionEngine().authorize_with_approval(
+            request, record, expected_decision_id="D-1"
+        )
+        assert result.outcome == DecisionOutcome.REJECTED
+        assert [v.rule for v in result.violations] == ["approval.proposal_changed"]
+
+    @pytest.mark.parametrize(
+        "field, value",
+        [
+            ("idempotency_key", "second-write-key"),
+            ("risk_level", RiskLevel.LOW),
+            ("requires_approval", False),
+        ],
+    )
+    def test_gating_or_dedup_field_changed_after_approval_is_rejected(
+        self, field, value
+    ):
+        proposal = _labor_proposal()
+        record = _approved_record(InMemoryApprovalStore(), proposal)
+        setattr(proposal, field, value)
         request = DecisionRequest(
             proposal=proposal, state=_fresh_snapshot(), requested_by="ops-lead"
         )

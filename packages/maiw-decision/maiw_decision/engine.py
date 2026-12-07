@@ -40,7 +40,7 @@ from .models import (
     DecisionResult,
 )
 
-_ENGINE_VERSION = "1.1.0"
+_ENGINE_VERSION = "1.3.0"
 
 # Every DecisionAuditRecord is logged here as one JSON line, from _build(), so
 # no caller can drop it. Route or retain this logger to keep decisions for
@@ -302,7 +302,7 @@ class DecisionEngine:
                     ConstraintViolation(
                         rule="approval.proposal_changed",
                         message=(
-                            "Proposal action or parameters changed since approval "
+                            "Proposal content changed since approval "
                             f"approval_id={approval.approval_id!r} was created"
                         ),
                         details={

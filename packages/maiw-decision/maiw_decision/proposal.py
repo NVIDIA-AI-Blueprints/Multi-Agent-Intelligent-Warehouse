@@ -110,15 +110,25 @@ class ActionProposal(BaseModel):
 
     def content_hash(self) -> str:
         """
-        SHA-256 of what the write would do: ``action``, ``domain`` and
-        ``parameters``, as canonical JSON.
+        SHA-256 of what the write would do and how it is gated: ``action``,
+        ``domain``, ``parameters``, ``idempotency_key`` (the executor passes it
+        to the write for dedup), ``risk_level`` and ``requires_approval``, as
+        canonical JSON.
 
         An approval records this hash when it is created, and
         ``DecisionEngine.authorize_with_approval`` refuses a proposal whose
         hash no longer matches it.
         """
         payload = self.model_dump(
-            mode="json", include={"action", "domain", "parameters"}
+            mode="json",
+            include={
+                "action",
+                "domain",
+                "parameters",
+                "idempotency_key",
+                "risk_level",
+                "requires_approval",
+            },
         )
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()

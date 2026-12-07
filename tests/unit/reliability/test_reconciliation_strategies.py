@@ -121,5 +121,21 @@ def test_wave_closed_and_other_zone_tasks_are_ignored():
     assert _wave(tasks) == EXECUTED
 
 
+def test_wave_status_the_writer_does_not_touch_is_ignored():
+    # The writer updates only OPEN_TASK_STATUSES, so a task in any other status
+    # (here "blocked") keeps its old priority after a successful write. It must
+    # not turn a fully applied write into a partial one.
+    tasks = [_task("high"), _task("low", status="blocked")]
+    assert _wave(tasks) == EXECUTED
+
+
+def test_wave_open_statuses_are_the_writers():
+    from mcp_servers.wave.adapters import postgres_backend
+
+    from maiw_contracts.wave import OPEN_TASK_STATUSES
+
+    assert postgres_backend.OPEN_TASK_STATUSES is OPEN_TASK_STATUSES
+
+
 def test_wave_no_open_task_is_indeterminate():
     assert _wave([_task("high", status="completed")]) == INDETERMINATE

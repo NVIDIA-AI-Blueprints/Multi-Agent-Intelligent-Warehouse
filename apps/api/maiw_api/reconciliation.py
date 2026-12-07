@@ -24,7 +24,8 @@ Rules (equipment, the path the third re-audit exercised):
 Rules (labor / wave):
 
     labor: task not in the allocation read       → INDETERMINATE
-    wave:  every open task in scope has the
+    wave:  every open task in scope (status pending or
+           in_progress, the tasks the writer updates) has the
            intended priority                     → CONFIRMED_EXECUTED
     wave:  none has it                           → CONFIRMED_NOT_EXECUTED
     wave:  some have it, some do not             → INDETERMINATE
@@ -36,6 +37,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from maiw_contracts.wave import OPEN_TASK_STATUSES
 from maiw_execution import ReconciliationOutcome
 
 
@@ -147,7 +149,7 @@ class WaveReconciliationStrategy:
             t
             for t in current_state.get("tasks", [])
             if (not zone or t.get("zone") == zone)
-            and t.get("status") not in ("completed", "failed", "cancelled")
+            and t.get("status") in OPEN_TASK_STATUSES
         ]
         if not relevant:
             return ReconciliationOutcome.INDETERMINATE
