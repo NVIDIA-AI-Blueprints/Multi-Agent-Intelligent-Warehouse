@@ -383,6 +383,22 @@ def test_sandbox_policy_requires_landlock():
     assert _rendered_policy()["landlock"] == {"compatibility": "hard_requirement"}
 
 
+def test_sandbox_policy_filesystem_paths_are_pinned():
+    # Under hard_requirement OpenShell fails the sandbox if a listed path does
+    # not exist in the image.  The base image has no /app, so it must not come
+    # back; any change to these lists has to be checked against the image.
+    fs = _rendered_policy()["filesystem_policy"]
+    assert fs["read_only"] == [
+        "/usr",
+        "/lib",
+        "/proc",
+        "/dev/urandom",
+        "/etc",
+        "/var/log",
+    ]
+    assert fs["read_write"] == ["/sandbox", "/tmp", "/dev/null"]
+
+
 # ── 6. Credential isolation: tooling never hands the write token out ─────────
 
 

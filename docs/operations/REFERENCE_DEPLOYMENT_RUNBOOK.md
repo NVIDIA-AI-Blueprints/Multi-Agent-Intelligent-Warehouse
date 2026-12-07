@@ -445,12 +445,20 @@ credential provider is attached; the probe receives the internal token on
 stdin.
 
 The policy sets `landlock.compatibility: hard_requirement`, so the sandbox
-also confines the filesystem to the paths the policy lists. If the host kernel
-cannot apply Landlock, `reference_sandbox.sh create` fails instead of starting
-a sandbox with no filesystem rules (`best_effort` would start it and only log
-a finding). OpenShell documents ABI v3 or newer (Linux 6.2+) as the baseline in
-current releases; the 0.0.116 supervisor builds its rules for ABI v2. To
-check a host, look for `landlock` in `/sys/kernel/security/lsm`.
+also confines the filesystem to the paths the policy lists. Every listed path
+must exist in the sandbox image: under `hard_requirement` OpenShell treats a
+path it cannot open as fatal (the `base` image has no `/app`, which is why it
+is not listed).
+
+Minimum kernel: the OpenShell supervisor requires Landlock ABI v2, which means
+Linux 5.19 or later, with `landlock` in `/sys/kernel/security/lsm`. A seccomp
+profile can still block the Landlock syscall on a host that meets both.
+
+If Landlock cannot be applied, the sandbox never reaches Ready.
+`openshell sandbox create` itself may still succeed. `reference_sandbox.sh
+create` runs it with `--detach`, waits up to 120 s for Ready, then exits 1.
+`best_effort` would instead start the sandbox with no filesystem rules and only
+log a finding.
 
 The network rule is one layer, not the authority boundary: the application
 still authenticates every request (inference token for inference; the

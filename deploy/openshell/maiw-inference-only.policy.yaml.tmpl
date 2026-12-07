@@ -32,14 +32,15 @@ filesystem_policy:
   - /lib
   - /proc
   - /dev/urandom
-  - /app
   - /etc
   - /var/log
   read_write:
   - /sandbox
   - /tmp
   - /dev/null
-# hard_requirement: if Landlock cannot be applied (kernel without it, or the
+# hard_requirement: OpenShell treats any listed path it cannot open as fatal,
+# so every path above must exist in the sandbox image (the base image has no
+# /app).  If Landlock cannot be applied (kernel without it, or the
 # syscall blocked), the sandbox fails to start.  best_effort would instead run
 # it WITHOUT the filesystem rules above and only log a finding.
 landlock:
