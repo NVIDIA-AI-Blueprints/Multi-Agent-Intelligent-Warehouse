@@ -119,7 +119,9 @@ def _gateway() -> MagicMock:
     return gateway
 
 
-async def _run_key(case, monkeypatch=None, system_prefix="", **kwargs) -> str:
+async def _run_key(
+    case, monkeypatch=None, system_prefix="", semantic_checksum=None, **kwargs
+) -> str:
     if monkeypatch is not None and system_prefix:
         original = runner_module._build_fixture_messages
 
@@ -132,7 +134,9 @@ async def _run_key(case, monkeypatch=None, system_prefix="", **kwargs) -> str:
 
         monkeypatch.setattr(runner_module, "_build_fixture_messages", patched)
     runner = EvaluationRunner(_gateway(), MagicMock(), **kwargs)
-    results = await runner.run_case(case=case, candidate_model_ids=[MODEL])
+    results = await runner.run_case(
+        case=case, candidate_model_ids=[MODEL], semantic_checksum=semantic_checksum
+    )
     return results[0].evaluation_run_key
 
 
@@ -161,3 +165,71 @@ class TestRunnerKey:
         assert await _run_key(healthy_baseline) != await _run_key(
             healthy_baseline, graders=[ForbiddenClaimsGrader()]
         )
+
+
+class TestGradersVersionCoversModuleHelpers:
+    def test_editing_a_module_level_helper_changes_the_version(self, monkeypatch):
+        from maiw_models.evaluation import graders as graders_module
+
+        before = graders_version()
+        original = graders_module.inspect.getsource
+
+        def edited(obj):
+            src = original(obj)
+            if obj is graders_module:
+                src = src.replace("def _normalize(", "def _normalize_edited(", 1)
+            return src
+
+        monkeypatch.setattr(graders_module.inspect, "getsource", edited)
+        assert graders_version() != before
+
+
+class TestChecksumComesFromTheCasesRun:
+    @pytest.mark.asyncio
+    async def test_run_case_key_ignores_cases_outside_the_run(self, monkeypatch):
+        from maiw_models.evaluation import fixtures
+
+        before = await _run_key(healthy_baseline)
+        extra = dataclasses.replace(healthy_baseline, case_id="unrelated-extra-case")
+        monkeypatch.setattr(
+            fixtures, "ALL_KNOWN_CASES", [*fixtures.ALL_KNOWN_CASES, extra]
+        )
+        assert await _run_key(healthy_baseline) == before
+
+    @pytest.mark.asyncio
+    async def test_run_case_default_checksum_is_the_case_checksum(self):
+        default = await _run_key(healthy_baseline)
+        explicit = await _run_key(
+            healthy_baseline,
+            semantic_checksum=compute_dataset_checksum([healthy_baseline]),
+        )
+        assert default == explicit
+        assert default != await _run_key(
+            healthy_baseline, semantic_checksum=FIXTURE_DATAPACK_CHECKSUM
+        )
+
+    @pytest.mark.asyncio
+    async def test_run_benchmark_records_checksum_of_its_cases(self):
+        from maiw_models.registry import ModelRegistry
+
+        runner = EvaluationRunner(_gateway(), ModelRegistry())
+        run = await runner.run_benchmark(cases=[healthy_baseline])
+        expected = compute_dataset_checksum([healthy_baseline])
+        assert run.metadata.semantic_checksum == expected
+        assert expected != FIXTURE_DATAPACK_CHECKSUM
+        for case_result in run.cases:
+            for mr in case_result.model_results:
+                assert mr.semantic_checksum == expected
+
+    def test_cli_dry_run_records_checksum_of_the_cases_it_ran(self):
+        from maiw_models.eval.__main__ import _make_dry_run_result
+        from maiw_models.evaluation.fixtures import ALL_FIXTURE_CASES
+        from maiw_models.models import DeploymentMode
+        from maiw_models.registry import ModelRegistry
+
+        run = _make_dry_run_result(
+            ALL_FIXTURE_CASES, ModelRegistry(), DeploymentMode.NVIDIA_HOSTED, "x"
+        )
+        expected = compute_dataset_checksum(ALL_FIXTURE_CASES)
+        assert run.metadata.semantic_checksum == expected
+        assert expected != FIXTURE_DATAPACK_CHECKSUM

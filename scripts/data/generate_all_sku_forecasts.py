@@ -370,12 +370,13 @@ class AllSKUForecastingEngine:
                 y_pred = model.predict(X_test)
                 mae = mean_absolute_error(y_test, y_pred)
                 rmse = np.sqrt(mean_squared_error(y_test, y_pred))
-                mape, _ = mape_excluding_zero_actuals(y_test, y_pred)
+                mape, n_excluded = mape_excluding_zero_actuals(y_test, y_pred)
                 
                 model_metrics[name] = {
                     'mae': mae,
                     'rmse': rmse,
                     'mape': mape,
+                    'mape_excluded_days': n_excluded,
                     'accuracy': max(0, 100 - mape) if np.isfinite(mape) else 0
                 }
             except Exception as e:

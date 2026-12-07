@@ -76,7 +76,7 @@ from .benchmark import (
 )
 from .fixtures import (
     FIXTURE_DATASET_ID,
-    FIXTURE_DATAPACK_CHECKSUM,
+    compute_dataset_checksum,
 )
 from .graders import EvaluationGrader, default_graders, graders_version, run_graders
 from .models import EvaluationCase, make_evaluation_run_key
@@ -229,7 +229,7 @@ class EvaluationRunner:
         candidate_model_ids: list[str],
         deployment_mode: DeploymentMode = DeploymentMode.NVIDIA_HOSTED,
         dataset_id: str = FIXTURE_DATASET_ID,
-        semantic_checksum: str = FIXTURE_DATAPACK_CHECKSUM,
+        semantic_checksum: str | None = None,
         scenario_id: str | None = None,
         context_snapshot_id: str | None = None,
         warehouse_state_snapshot_id: str | None = None,
@@ -240,8 +240,14 @@ class EvaluationRunner:
         All models receive the EXACT SAME messages (replay context invariant).
         Sequential by default for latency fairness.
 
+        semantic_checksum is the checksum of the dataset this case belongs to
+        (run_benchmark passes the checksum of the cases it runs).  When it is
+        not given, the checksum of this one case is used.
+
         Returns list of BenchmarkModelResult, one per candidate model.
         """
+        if semantic_checksum is None:
+            semantic_checksum = compute_dataset_checksum([case])
         # Build messages ONCE — same for all models (fixed-context invariant §2).
         messages = _build_fixture_messages(case)
         request_template = _make_request_from_case(case, messages, deployment_mode)
@@ -381,7 +387,7 @@ class EvaluationRunner:
         cases: list[EvaluationCase],
         deployment_mode: DeploymentMode = DeploymentMode.NVIDIA_HOSTED,
         dataset_id: str = FIXTURE_DATASET_ID,
-        semantic_checksum: str = FIXTURE_DATAPACK_CHECKSUM,
+        semantic_checksum: str | None = None,
         endpoint_status: str = "NOT RUN — ENDPOINT UNAVAILABLE",
     ) -> BenchmarkRun:
         """
@@ -391,8 +397,13 @@ class EvaluationRunner:
         (all fixture cases use the same deployment_mode; candidates are
         re-computed per case to handle heterogeneous risk/reasoning levels).
 
+        semantic_checksum defaults to the checksum of the cases passed in, so it
+        describes what was run and not every case the package knows about.
+
         Returns a complete BenchmarkRun ready for artifact serialisation.
         """
+        if semantic_checksum is None:
+            semantic_checksum = compute_dataset_checksum(cases)
         all_model_ids: set[str] = set()
         case_results: list[BenchmarkCaseResult] = []
         policy_filter = PolicyFilter(self._registry)

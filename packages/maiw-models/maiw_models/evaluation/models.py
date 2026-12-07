@@ -26,8 +26,10 @@ Key invariants:
   - Evaluation results must not contaminate Copilot conversation or approval queues.
 
 Reproducibility identity: dataset_id + prompt_hash + model_id + deployment_id
-+ context_snapshot_id uniquely identify an evaluation run.  Timestamps are NOT
-part of the identity (they change on re-run; they belong in the result only).
++ context_snapshot_id + warehouse_state_snapshot_id + messages_hash + case_hash
++ grader_version + semantic_checksum uniquely identify an evaluation run.
+Timestamps are NOT part of the identity (they change on re-run; they belong in
+the result only).
 """
 
 from __future__ import annotations
