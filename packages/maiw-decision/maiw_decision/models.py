@@ -170,6 +170,14 @@ class ApprovalRecord(BaseModel):
     warehouse_id: str | None = Field(
         default=None, description="Warehouse scope; None = unbound"
     )
+    proposal_hash: str | None = Field(
+        default=None,
+        description="ActionProposal.content_hash() at creation; None = unbound",
+    )
+    snapshot_id: str | None = Field(
+        default=None,
+        description="Snapshot the REQUIRES_HUMAN_APPROVAL decision was evaluated on",
+    )
     trace_id: str | None = Field(
         default=None, description="Trace context for SSE linkage"
     )

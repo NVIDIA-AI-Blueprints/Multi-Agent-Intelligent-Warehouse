@@ -18,6 +18,10 @@ from pydantic import BaseModel, Field
 
 from .common import CapabilityMetadata
 
+# Task statuses a wave write acts on. The Postgres writer updates only these,
+# and reconciliation reads only these, so both import this one definition.
+OPEN_TASK_STATUSES = ("pending", "in_progress")
+
 # ── Shared types ───────────────────────────────────────────────────────────────
 
 

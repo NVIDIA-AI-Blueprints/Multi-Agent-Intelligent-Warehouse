@@ -112,14 +112,14 @@ audit.proposal_id # cross-references ActionProposal.proposal_id
 audit.snapshot_id # the exact state version evaluated
 audit.outcome # DecisionOutcome value
 audit.violation_rules # ["equipment.asset_not_found"]
-audit.engine_version # "1.1.0"
+audit.engine_version # "1.3.0"
 audit.trace_id # propagated from DecisionRequest
 ```
 
 A logged record looks like this (one line in the API log):
 
 ```json
-{"action": "warehouse.labor.allocate", "domain": "labor", "engine_version": "1.1.0", "evaluated_at": "2026-12-05T00:47:08.298526+00:00", "event": "decision_engine.evaluation", "outcome": "requires_human_approval", "proposal_id": "…", "result_id": "…", "risk_level": "medium", "snapshot_id": "…", "trace_id": "…", "violation_count": 1, "violation_rules": ["approval.required"]}
+{"action": "warehouse.labor.allocate", "domain": "labor", "engine_version": "1.3.0", "evaluated_at": "2026-12-05T00:47:08.298526+00:00", "event": "decision_engine.evaluation", "outcome": "requires_human_approval", "proposal_id": "…", "result_id": "…", "risk_level": "medium", "snapshot_id": "…", "trace_id": "…", "violation_count": 1, "violation_rules": ["approval.required"]}
 ```
 
 **Review after a run.** These lines are the record a second reviewer uses to answer, for a past decision: which proposal was evaluated (`proposal_id`, `action`, `domain`, `risk_level`), against which sealed state version (`snapshot_id`), what the engine decided and why (`outcome`, `violation_rules`), which engine logic decided (`engine_version`), and when (`evaluated_at`). An approved action logs two records with the same `proposal_id`: the first evaluation (`requires_human_approval`) and the re-evaluation with approval evidence (`authorize_with_approval()`), whose `snapshot_id` is the fresh state read at approval time. `result_id` is the `decision_id` that the approval binds to, and `trace_id` joins the records to the rest of the run.
@@ -191,3 +191,4 @@ Classification: COMPATIBILITY_ONLY
 | `1.0.0` | Initial: READ_ONLY bypass, freshness check, asset-not-found, approval threshold |
 | `1.0.0` () | State drift documentation: `STATE_DRIFT_PROTECTION = LIMITED`; `warehouse_id` propagation fix |
 | `1.1.0` | Optional `clock`; rule 4b rejects a `schedule_maintenance` slot that is unparseable or in the past, at evaluation and at authorization (#259) |
+| `1.3.0` | `authorize_with_approval()` check 1d (`approval.proposal_changed`): an approval created with a `proposal_hash` authorizes only a proposal that still hashes to it (`ActionProposal.content_hash()`: `action`, `domain`, `parameters`, `idempotency_key`, `risk_level`, `requires_approval`); otherwise `REJECTED` |
