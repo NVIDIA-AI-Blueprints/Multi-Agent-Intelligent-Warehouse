@@ -25,9 +25,9 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@uiw/react-json-view": "^2.0.0-alpha.46",
-    "axios": "^1.21.1",
+    "axios": "^1.22.0",
     "date-fns": "^2.29.0",
-    "fast-equals": "^5.4.5",
+    "fast-equals": "^5.4.7",
     "papaparse": "^5.7.1",
     "react": "^19.3.1",
     "react-copy-to-clipboard": "^5.1.0",
@@ -95,8 +95,8 @@
     "identity-obj-proxy": "^3.0.0",
     "license-checker": "^25.0.1",
     "babel-plugin-istanbul": "^6.1.1",
-    "@babel/core": "^7.29.13",
-    "@babel/preset-env": "^7.29.14"
+    "@babel/core": "^7.29.17",
+    "@babel/preset-env": "^7.29.17"
   },
   "overrides": {
     "eslint": "^8.57.0",
