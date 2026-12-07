@@ -155,8 +155,8 @@ class TestEvaluate:
 
     def test_engine_version_records_the_new_rule(self):
         engine = DecisionEngine(clock=_Clock(_NOW))
-        assert engine.version == "1.1.0"
-        assert _evaluate(engine, _maintenance("x")).engine_version == "1.1.0"
+        assert engine.version == "1.2.0"
+        assert _evaluate(engine, _maintenance("x")).engine_version == "1.2.0"
 
 
 # ── authorize_with_approval(): the late-approval path ─────────────────────────
