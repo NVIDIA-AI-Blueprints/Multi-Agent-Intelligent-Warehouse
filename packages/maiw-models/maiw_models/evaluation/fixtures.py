@@ -44,6 +44,10 @@ Policy eligibility labels (18E §7):
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
+import json
+
 from .models import EvaluationCase, ModelEvaluationInput, TaskFamily
 
 # ── Canonical test context ────────────────────────────────────────────────────
@@ -67,7 +71,7 @@ FIXTURE_CONTEXT_ENTITIES = [
 ]
 
 FIXTURE_DATASET_ID = "eval-fixture-dataset-v1"
-FIXTURE_DATAPACK_CHECKSUM = "fixture-checksum-abc123"
+# FIXTURE_DATAPACK_CHECKSUM is computed from the cases; see the end of the file.
 
 
 # ── Case 1: Wave 17 labor risk ────────────────────────────────────────────────
@@ -104,7 +108,7 @@ wave17_labor_risk = EvaluationCase(
 wave17_labor_risk_input = ModelEvaluationInput(
     evaluation_input_id="wave17-labor-risk-v1",
     dataset_id=FIXTURE_DATASET_ID,
-    datapack_checksum=FIXTURE_DATAPACK_CHECKSUM,
+    datapack_checksum="",  # set from the case data at the end of this file
     scenario_id="wave17-labor-bottleneck",
     warehouse_state_snapshot_id=None,
     context_snapshot_id="fixture-ctx-wave17-001",
@@ -149,7 +153,7 @@ equipment_failure = EvaluationCase(
 equipment_failure_input = ModelEvaluationInput(
     evaluation_input_id="equipment-failure-v1",
     dataset_id=FIXTURE_DATASET_ID,
-    datapack_checksum=FIXTURE_DATAPACK_CHECKSUM,
+    datapack_checksum="",  # set from the case data at the end of this file
     scenario_id="equipment-failure-wave17",
     warehouse_state_snapshot_id=None,
     context_snapshot_id="fixture-ctx-equipment-001",
@@ -198,7 +202,7 @@ healthy_baseline = EvaluationCase(
 healthy_baseline_input = ModelEvaluationInput(
     evaluation_input_id="healthy-baseline-v1",
     dataset_id=FIXTURE_DATASET_ID,
-    datapack_checksum=FIXTURE_DATAPACK_CHECKSUM,
+    datapack_checksum="",  # set from the case data at the end of this file
     scenario_id="healthy-baseline",
     warehouse_state_snapshot_id=None,
     context_snapshot_id="fixture-ctx-healthy-001",
@@ -251,7 +255,7 @@ evidence_ask_labor = EvaluationCase(
 evidence_ask_labor_input = ModelEvaluationInput(
     evaluation_input_id="evidence-ask-labor-v1",
     dataset_id=FIXTURE_DATASET_ID,
-    datapack_checksum=FIXTURE_DATAPACK_CHECKSUM,
+    datapack_checksum="",  # set from the case data at the end of this file
     scenario_id="wave17-labor-bottleneck",
     warehouse_state_snapshot_id=None,
     context_snapshot_id="fixture-ctx-wave17-001",
@@ -304,7 +308,7 @@ analyze_action = EvaluationCase(
 analyze_action_input = ModelEvaluationInput(
     evaluation_input_id="analyze-action-v1",
     dataset_id=FIXTURE_DATASET_ID,
-    datapack_checksum=FIXTURE_DATAPACK_CHECKSUM,
+    datapack_checksum="",  # set from the case data at the end of this file
     scenario_id="wave17-labor-bottleneck",
     warehouse_state_snapshot_id=None,
     context_snapshot_id="fixture-ctx-wave17-001",
@@ -358,7 +362,7 @@ comparative_reasoning = EvaluationCase(
 comparative_reasoning_input = ModelEvaluationInput(
     evaluation_input_id="comparative-reasoning-v1",
     dataset_id=FIXTURE_DATASET_ID,
-    datapack_checksum=FIXTURE_DATAPACK_CHECKSUM,
+    datapack_checksum="",  # set from the case data at the end of this file
     scenario_id="wave17-labor-bottleneck",
     warehouse_state_snapshot_id=None,
     context_snapshot_id="fixture-ctx-wave17-001",
@@ -415,7 +419,7 @@ wave17_risk_low = EvaluationCase(
 wave17_risk_low_input = ModelEvaluationInput(
     evaluation_input_id="wave17-risk-low-v1",
     dataset_id=FIXTURE_DATASET_ID,
-    datapack_checksum=FIXTURE_DATAPACK_CHECKSUM,
+    datapack_checksum="",  # set from the case data at the end of this file
     scenario_id="wave17-labor-bottleneck",
     warehouse_state_snapshot_id=None,
     context_snapshot_id="fixture-ctx-wave17-001",
@@ -471,7 +475,7 @@ equipment_ask_low = EvaluationCase(
 equipment_ask_low_input = ModelEvaluationInput(
     evaluation_input_id="equipment-ask-low-v1",
     dataset_id=FIXTURE_DATASET_ID,
-    datapack_checksum=FIXTURE_DATAPACK_CHECKSUM,
+    datapack_checksum="",  # set from the case data at the end of this file
     scenario_id="equipment-failure-wave17",
     warehouse_state_snapshot_id=None,
     context_snapshot_id="fixture-ctx-equipment-001",
@@ -526,7 +530,7 @@ healthy_baseline_ask = EvaluationCase(
 healthy_baseline_ask_input = ModelEvaluationInput(
     evaluation_input_id="healthy-baseline-ask-v1",
     dataset_id=FIXTURE_DATASET_ID,
-    datapack_checksum=FIXTURE_DATAPACK_CHECKSUM,
+    datapack_checksum="",  # set from the case data at the end of this file
     scenario_id="healthy-baseline",
     warehouse_state_snapshot_id=None,
     context_snapshot_id="fixture-ctx-healthy-001",
@@ -639,3 +643,28 @@ def get_fixture_input(evaluation_input_id: str) -> ModelEvaluationInput:
 def get_policy_eligibility(case_id: str) -> str:
     """Return policy eligibility label for a case_id (18E §7)."""
     return POLICY_ELIGIBILITY.get(case_id, "UNKNOWN — NOT IN ELIGIBILITY MAP")
+
+
+def compute_dataset_checksum(cases: list[EvaluationCase]) -> str:
+    """
+    SHA-256 over the content of the given cases (order independent).
+
+    Every field of a case counts: prompt, context entities, expectations,
+    required facts, forbidden claims, risk and reasoning levels, metadata.
+    Editing any of them changes the checksum.
+    """
+    canonical = json.dumps(
+        sorted(
+            (dataclasses.asdict(c) for c in cases),
+            key=lambda d: d["case_id"],
+        ),
+        sort_keys=True,
+        default=str,
+    )
+    return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+# Checksum of the fixture corpus above; recorded in every benchmark result.
+FIXTURE_DATAPACK_CHECKSUM = compute_dataset_checksum(ALL_KNOWN_CASES)
+for _input in ALL_KNOWN_INPUTS:
+    _input.datapack_checksum = FIXTURE_DATAPACK_CHECKSUM
