@@ -312,18 +312,9 @@ class WarehouseStateProvider:
             raise StateAssemblyError("inventory", str(exc), cause=exc) from exc
         latency_ms = (time.monotonic() - t0) * 1000
 
-        read_at = datetime.now(timezone.utc)
-        # InventoryLookupResult carries the source system's own timestamp:
-        # age the data from it, not from the moment it was read.
-        source_observed_at = getattr(result, "observed_at", None)
-        if isinstance(source_observed_at, datetime):
-            freshness = StateFreshness.from_observed_at(
-                source_observed_at,
-                snapshot_at=read_at,
-                stale_after_ms=requirements.max_age_ms,
-            )
-        else:
-            freshness = StateFreshness.now(stale_after_ms=requirements.max_age_ms)
+        # InventoryLookupResult.observed_at is when the source last changed
+        # the data, not when it was read, so it is not used for freshness.
+        freshness = StateFreshness.now(stale_after_ms=requirements.max_age_ms)
         state = InventoryState.from_lookup_result(
             warehouse_id, result, freshness=freshness
         )
@@ -334,7 +325,7 @@ class WarehouseStateProvider:
             server="inventory-mcp",
             provider=type(self._inventory_skill).__name__,
             source=StateSource.MCP,
-            observed_at=read_at,
+            observed_at=freshness.observed_at,
             latency_ms=latency_ms,
         )
         return state, prov

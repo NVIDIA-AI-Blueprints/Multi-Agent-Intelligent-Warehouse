@@ -516,47 +516,6 @@ class TestFreshnessFromSource:
         assert later.observed_at_basis == "read"
         assert f.stale is False  # the original record is unchanged
 
-    def _make_inventory_skill(self, observed_at):
-        from maiw_contracts.inventory import InventoryLocation, InventoryLookupResult
-
-        result = InventoryLookupResult(
-            warehouse_id="wh-1",
-            sku="SKU-001",
-            name="Widget",
-            locations=[
-                InventoryLocation(
-                    location_id="A-01",
-                    quantity_available=10,
-                    quantity_reserved=0,
-                    reorder_point=5,
-                )
-            ],
-            total_available=10,
-            is_low_stock=False,
-            observed_at=observed_at,
-            source="mock",
-        )
-        skill = MagicMock()
-        skill.execute = AsyncMock(return_value=result)
-        return skill
-
-    def test_inventory_freshness_uses_source_observed_at(self):
-        source_ts = datetime.now(timezone.utc) - timedelta(minutes=10)
-        provider = WarehouseStateProvider(
-            inventory_skill=self._make_inventory_skill(source_ts)
-        )
-        req = StateRequirements(inventory=True, inventory_sku="SKU-001")
-
-        state = asyncio.run(provider.get_state("wh-1", req))
-
-        freshness = state.inventory.freshness
-        assert freshness.observed_at == source_ts
-        assert freshness.observed_at_basis == "source"
-        assert freshness.age_ms >= 600_000
-        assert freshness.stale is True
-        # Provenance still records when MAIW read the data.
-        assert state.provenance[0].observed_at > source_ts + timedelta(minutes=9)
-
     def test_equipment_freshness_is_marked_read_time(self):
         mock_result = MagicMock()
         mock_result.total_count = 0

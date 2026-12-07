@@ -153,3 +153,36 @@ async def test_approval_before_the_slot_executes(demo_app_env):
         asset = ctrl.world.equipment[TARGET]
         assert asset.status == "maintenance"
         assert asset.next_pm_due == slot
+
+
+async def test_slow_model_call_does_not_block_the_approval_card(
+    demo_app_env, monkeypatch
+):
+    """
+    State is read before the model call and judged after it. If the engine
+    runs more than the freshness threshold after the read, a write that needs
+    a human still goes to one (the approval path reads state again).
+    """
+    import maiw_decision.engine as engine_module
+
+    class _Shifted(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(seconds=35)
+
+    async with running_canonical_app() as (app, client):
+        ctrl = app.state.runtime.demo_controller
+        monkeypatch.setattr(engine_module, "datetime", _Shifted)
+        r = await client.post(f"/api/v1/demo/scenario/{SCENARIO}/start")
+        assert r.status_code == 200, r.text
+        r = await client.post("/api/v1/demo/analyze")
+        assert r.status_code == 200, r.text
+        (result,) = r.json()["proposal_results"]
+        assert result["status"] == "requires_human_approval", result
+        (pending,) = ctrl.status()["pending_approvals"]
+
+        r = await client.post(
+            "/api/v1/demo/approve", json={"pending_id": pending["pending_id"]}
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "executed", r.json()

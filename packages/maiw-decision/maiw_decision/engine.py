@@ -183,11 +183,7 @@ class DecisionEngine:
                     outcome=DecisionOutcome.REQUIRES_HUMAN_APPROVAL,
                     violations=violations,
                 )
-            return self._build(
-                request=request,
-                outcome=DecisionOutcome.APPROVED,
-                violations=[],
-            )
+            return self._approve_without_human(request)
 
         # Rule 5+6: requires_approval=True or MEDIUM/HIGH/CRITICAL → human approval
         if proposal.requires_approval or proposal.risk_level in (
@@ -216,11 +212,7 @@ class DecisionEngine:
             )
 
         # Rule 7: Fallback — all checks passed
-        return self._build(
-            request=request,
-            outcome=DecisionOutcome.APPROVED,
-            violations=[],
-        )
+        return self._approve_without_human(request)
 
     def authorize_with_approval(
         self,
@@ -410,14 +402,16 @@ class DecisionEngine:
         self,
         request: DecisionRequest,
         violations: list[ConstraintViolation],
+        *,
+        recheck_wall_clock: bool = False,
     ) -> DecisionOutcome | None:
         """
         Return REQUIRES_FRESH_STATE if equipment state is absent or stale.
 
-        Staleness is recomputed from ``observed_at`` at evaluation time, so
-        time spent between the read and this decision (agent reasoning,
-        waiting for approval) counts toward the age. ``observed_at`` is
-        wall-clock UTC, so this uses the wall clock, not ``self._clock``.
+        By default staleness is the flag stored when the state was read.
+        With ``recheck_wall_clock`` it is also recomputed from ``observed_at``
+        at this moment (``observed_at`` is wall-clock UTC, so this uses the
+        wall clock, not ``self._clock``).
 
         Returns None if state is acceptable.
         """
@@ -438,7 +432,9 @@ class DecisionEngine:
             )
             return DecisionOutcome.REQUIRES_FRESH_STATE
 
-        freshness = snapshot.state.equipment.freshness.as_of(datetime.now(timezone.utc))
+        freshness = snapshot.state.equipment.freshness
+        if recheck_wall_clock:
+            freshness = freshness.as_of(datetime.now(timezone.utc))
         if snapshot.is_equipment_stale() or freshness.stale:
             age_ms = max(freshness.age_ms or 0, snapshot.equipment_age_ms() or 0)
             stale_after_ms = freshness.stale_after_ms
@@ -461,6 +457,30 @@ class DecisionEngine:
             return DecisionOutcome.REQUIRES_FRESH_STATE
 
         return None
+
+    def _approve_without_human(
+        self, request: DecisionRequest
+    ) -> tuple[DecisionResult, DecisionAuditRecord]:
+        """
+        Build an APPROVED result for a write that no human will approve.
+
+        Nobody reviews this outcome, so equipment state that has aged past
+        its threshold since it was read is not accepted: the age is
+        recomputed here, not taken from the read. Outcomes that go to a
+        human skip this; the approval path reads state again.
+        """
+        violations: list[ConstraintViolation] = []
+        if request.proposal.domain == "equipment":
+            outcome = self._check_equipment_freshness(
+                request, violations, recheck_wall_clock=True
+            )
+            if outcome is not None:
+                return self._build(
+                    request=request, outcome=outcome, violations=violations
+                )
+        return self._build(
+            request=request, outcome=DecisionOutcome.APPROVED, violations=[]
+        )
 
     def _check_maintenance_slot(
         self,

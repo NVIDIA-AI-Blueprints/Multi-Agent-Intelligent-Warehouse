@@ -297,11 +297,14 @@ class TestFreshnessChecks:
         )
         return WarehouseStateSnapshot.seal(state)
 
-    def test_state_read_before_threshold_is_stale_at_evaluation(self):
+    def test_auto_approvable_write_with_aged_state_is_blocked(self):
         # Read 60 s ago with a 30 s threshold: fresh at read time, stale now.
+        # Nobody reviews an auto-approved write, so the age is rechecked.
         snap = self._snapshot_read_seconds_ago(60)
         proposal = _make_proposal(
-            parameters={"asset_id": "FL-001"}, risk_level=RiskLevel.MEDIUM
+            parameters={"asset_id": "FL-001"},
+            risk_level=RiskLevel.LOW,
+            requires_approval=False,
         )
         result, _ = DecisionEngine().evaluate(_make_request(proposal, snap))
         assert result.outcome == DecisionOutcome.REQUIRES_FRESH_STATE
@@ -311,20 +314,34 @@ class TestFreshnessChecks:
         assert violation.details["age_ms"] >= 60_000
         assert violation.details["observed_at_basis"] == "read"
 
-    def test_state_aged_past_threshold_blocks_authorization(self):
-        from maiw_decision.approval import InMemoryApprovalStore
+    def test_auto_approvable_write_with_recent_state_is_approved(self):
+        snap = self._snapshot_read_seconds_ago(5)
+        proposal = _make_proposal(
+            parameters={"asset_id": "FL-001"},
+            risk_level=RiskLevel.LOW,
+            requires_approval=False,
+        )
+        result, _ = DecisionEngine().evaluate(_make_request(proposal, snap))
+        assert result.outcome == DecisionOutcome.APPROVED
 
+    def test_write_that_needs_a_human_is_not_blocked_by_state_age(self):
+        # The approval path reads state again, so age since the first read
+        # does not block the approval request.
         snap = self._snapshot_read_seconds_ago(60)
         proposal = _make_proposal(
             parameters={"asset_id": "FL-001"}, risk_level=RiskLevel.MEDIUM
         )
-        store = InMemoryApprovalStore()
-        record = store.create(proposal_id=proposal.proposal_id, decision_id="d-1")
-        approval = store.approve(record.approval_id, approved_by="supervisor")
+        result, _ = DecisionEngine().evaluate(_make_request(proposal, snap))
+        assert result.outcome == DecisionOutcome.REQUIRES_HUMAN_APPROVAL
 
-        result, _ = DecisionEngine().authorize_with_approval(
-            _make_request(proposal, snap), approval
+    def test_stored_stale_flag_still_blocks_a_write_that_needs_a_human(self):
+        snap = _make_snapshot(
+            with_equipment=True, assets=[_FL_001], equipment_stale=True
         )
+        proposal = _make_proposal(
+            parameters={"asset_id": "FL-001"}, risk_level=RiskLevel.MEDIUM
+        )
+        result, _ = DecisionEngine().evaluate(_make_request(proposal, snap))
         assert result.outcome == DecisionOutcome.REQUIRES_FRESH_STATE
 
     def test_recently_read_state_passes_freshness(self):
