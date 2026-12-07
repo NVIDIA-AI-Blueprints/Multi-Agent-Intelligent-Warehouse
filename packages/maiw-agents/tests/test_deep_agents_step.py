@@ -32,7 +32,9 @@ from conftest import make_procedure_state, make_sop
 
 
 class _Msg:
-    """Minimal stand-in for a LangChain message."""
+    """Minimal stand-in for a LangChain AI message."""
+
+    type = "ai"
 
     def __init__(self, content: str) -> None:
         self.content = content
@@ -230,7 +232,7 @@ def test_parse_unknown_structured_status_is_not_completed():
     assert "unknown step status" in result.error
 
 
-@pytest.mark.parametrize("finish_reason", ["length", "content_filter"])
+@pytest.mark.parametrize("finish_reason", ["length", "max_tokens", "content_filter"])
 def test_parse_reply_cut_short_is_not_completed(finish_reason):
     """A reply that stopped early is FAILED even if it parses as completed."""
     step = SOPStep(id="a", action="no_op")
@@ -241,6 +243,36 @@ def test_parse_reply_cut_short_is_not_completed(finish_reason):
     assert result.status is StepStatus.FAILED
     assert finish_reason in result.error
     assert result.evidence[0].metadata["finish_reason"] == finish_reason
+
+
+def test_parse_json_without_status_is_not_completed():
+    step = SOPStep(id="a", action="no_op")
+    text = json.dumps({"step_id": "a", "output": {"x": 1}})
+
+    result = _parse(text, step)
+
+    assert result.status is StepStatus.FAILED
+    assert "unknown step status" in result.error
+
+
+@pytest.mark.parametrize(
+    "context",
+    [
+        "Step a: reallocate workers. Escalate to a human if blocked.",
+        "Step a. If you cannot proceed reply waiting_for_governance.",
+    ],
+)
+def test_parse_empty_ai_reply_ignores_the_step_context(context):
+    """The human step prompt must not be read as the model's reply."""
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    step = SOPStep(id="a", action="no_op")
+
+    result = _parse_messages([HumanMessage(content=context), AIMessage(content="")], step)
+
+    assert result.status is StepStatus.FAILED
+    assert result.error == "model returned an empty reply"
+    assert "recommendation" not in result.output
 
 
 def test_parse_completed_reply_with_stop_finish_is_completed():

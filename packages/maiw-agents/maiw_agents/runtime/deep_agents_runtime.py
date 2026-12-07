@@ -474,7 +474,7 @@ class _DeepAgentsStepExecutor:
 
 
 # finish_reason values meaning the reply stopped before the model finished it.
-_CUT_SHORT = frozenset({"length", "content_filter"})
+_CUT_SHORT = frozenset({"length", "max_tokens", "content_filter"})
 
 
 def _final_finish_reason(messages: list) -> str | None:
@@ -507,14 +507,18 @@ def _parse_step_response(
     into ``output``, and evidence carries a bounded summary, never a transcript.
 
     A reply only claims COMPLETED when it says so in the requested JSON form.
-    An empty reply, a reply cut short (``finish_reason`` of ``length`` or
-    ``content_filter``), a reply that is not in the requested form, or a
+    An empty reply, a reply cut short (``finish_reason`` of ``length``,
+    ``max_tokens`` or ``content_filter``), a reply that is not in the requested form, or a
     status the protocol does not define is FAILED. For a step with no
     completion spec, LEGACY_SUCCESS accepts any non-failed result, so this is
     the only check those steps get.
     """
+    # Only the model's own reply counts. The step context is a human message
+    # and can contain words such as "escalate" or "waiting_for_governance".
     last_text = ""
     for msg in reversed(messages):
+        if getattr(msg, "type", None) != "ai":
+            continue
         content = getattr(msg, "content", None)
         if isinstance(content, str) and content.strip():
             last_text = content
@@ -534,7 +538,7 @@ def _parse_step_response(
     elif not last_text:
         error = "model returned an empty reply"
     elif parsed is not None:
-        raw_status = str(parsed.get("status", "completed")).lower()
+        raw_status = str(parsed.get("status", "")).lower()
         raw_output = parsed.get("output")
         if isinstance(raw_output, dict):
             output.update(raw_output)
