@@ -148,6 +148,17 @@ else
     echo "  [--] NVIDIA_API_KEY set but format looks unexpected"
 fi
 
+# Same model check the reference deployment runs (no network, no secrets
+# printed).  It flags a role bound to an unapproved model and a stale
+# LLM_MODEL / MAIW_NIM_MODEL (e.g. a retired Llama ID left in .env).  The demo
+# still starts: the check is a warning here, not a gate.
+echo ""
+echo "  Model bindings (same check the gateway runs):"
+if ! "${VENV}" "${SCRIPT_DIR}/lib/check_model_config.py" 2>&1 | sed 's/^/    /'; then
+    echo "  [!!] Model configuration check failed: fix the FAIL lines above in .env"
+    echo "       (python scripts/lib/check_model_config.py). The demo starts anyway."
+fi
+
 echo ""
 echo "  Scenarios available:"
 echo "    healthy_baseline              — all systems nominal"
