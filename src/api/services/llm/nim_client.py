@@ -224,7 +224,7 @@ class NIMClient:
         # Default: https://integrate.api.nvidia.com/v1 (NVIDIA public cloud)
         logger.info(
             f"NIM Client configured: base_url={self.config.llm_base_url}, "
-            f"model={self.config.llm_model}, "
+            f"default_model={self.config.llm_model}, "
             f"api_key_set={bool(self.config.llm_api_key and self.config.llm_api_key.strip())}, "
             f"timeout={self.config.timeout}s"
         )
@@ -453,7 +453,7 @@ class NIMClient:
                 llm_response = LLMResponse(
                     content=_extract_message_content(message),
                     usage=data.get("usage", {}),
-                    model=data.get("model", self.config.llm_model),
+                    model=data.get("model", effective_model),
                     finish_reason=data["choices"][0].get("finish_reason", "stop"),
                 )
                 
@@ -470,7 +470,7 @@ class NIMClient:
                 last_exception = e
                 logger.error(
                     f"⏱️ LLM TIMEOUT: Generation attempt {attempt + 1}/{max_retries} timed out after {self.config.timeout}s | "
-                    f"Model: {self.config.llm_model} | "
+                    f"Model: {effective_model} | "
                     f"Max tokens: {max_tokens} | "
                     f"Temperature: {temperature}"
                 )
