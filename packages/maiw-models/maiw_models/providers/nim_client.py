@@ -275,7 +275,7 @@ class NIMClient:
         # Default: https://integrate.api.nvidia.com/v1 (NVIDIA public cloud)
         logger.info(
             f"NIM Client configured: base_url={self.config.llm_base_url}, "
-            f"model={self.config.llm_model}, "
+            f"default_model={self.config.llm_model}, "
             f"api_key_set={bool(self.config.llm_api_key and self.config.llm_api_key.strip())}, "
             f"timeout={self.config.timeout}s"
         )
@@ -585,8 +585,9 @@ class NIMClient:
             except (httpx.TimeoutException, asyncio.TimeoutError) as e:
                 last_exception = e
                 logger.error(
-                    f"⏱️ LLM TIMEOUT: Generation attempt {attempt + 1}/{max_retries} timed out after {self.config.timeout}s | "
-                    f"Model: {self.config.llm_model} | "
+                    f"⏱️ LLM TIMEOUT: Generation attempt {attempt + 1}/{max_retries} timed out after "
+                    f"{(attempt_timeout if attempt_timeout is not None else self.config.timeout):.1f}s | "
+                    f"Model: {effective_model} | "
                     f"Max tokens: {max_tokens} | "
                     f"Temperature: {temperature}"
                 )
