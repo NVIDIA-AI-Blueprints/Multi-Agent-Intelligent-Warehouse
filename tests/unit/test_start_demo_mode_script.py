@@ -34,6 +34,10 @@ pytestmark = pytest.mark.skipif(
 
 STUB = """#!/usr/bin/env bash
 if [[ "${1:-}" == "-c" ]]; then exit 0; fi
+if [[ "${1:-}" == */check_model_config.py ]]; then
+  printf '%s\\n' "${STUB_CHECK_OUTPUT:-PASS  role=lightning  enabled}"
+  exit "${STUB_CHECK_RC:-0}"
+fi
 printf '%s\\n' "$(basename "$0")" "$@" > "$STUB_OUT.args"
 env > "$STUB_OUT.env"
 """
@@ -218,3 +222,27 @@ def test_frontend_hint_follows_an_alternate_demo_port(fake_repo, tmp_path):
         in stdout
     )
     assert "CORS_ORIGINS=http://localhost:<port>" in stdout
+
+
+def test_runs_the_model_check_and_prints_its_result(fake_repo, tmp_path):
+    _write_stub(fake_repo / ".venv" / "bin" / "python")
+    _, _, stdout = _run_with_output(fake_repo, tmp_path)
+
+    assert "Model bindings (same check the gateway runs):" in stdout
+    assert "    PASS  role=lightning  enabled" in stdout
+    assert "Model configuration check failed" not in stdout
+
+
+def test_failed_model_check_warns_but_still_starts(fake_repo, tmp_path):
+    """A retired model left in .env is flagged; the demo still starts."""
+    _write_stub(fake_repo / ".venv" / "bin" / "python")
+    stale = "FAIL  LLM_MODEL=nvidia/llama-3.3-nemotron-super-49b-v1.5"
+    args, _, stdout = _run_with_output(
+        fake_repo,
+        tmp_path,
+        {"STUB_CHECK_OUTPUT": stale, "STUB_CHECK_RC": "1"},
+    )
+
+    assert f"    {stale}" in stdout
+    assert "[!!] Model configuration check failed" in stdout
+    assert args[1:4] == ["-m", "uvicorn", "maiw_api.app:app"]
