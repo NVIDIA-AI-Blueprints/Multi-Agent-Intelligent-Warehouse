@@ -489,3 +489,44 @@ class TestWarehouseStateProvider:
             asyncio.run(run())
         assert "equipment" in exc_info.value.domain
         assert isinstance(exc_info.value.cause, RuntimeError)
+
+
+# ---------------------------------------------------------------------------
+# Freshness from the source timestamp
+# ---------------------------------------------------------------------------
+
+
+class TestFreshnessFromSource:
+    def test_now_is_marked_read_time(self):
+        assert StateFreshness.now().observed_at_basis == "read"
+
+    def test_from_observed_at_is_marked_source(self):
+        observed = datetime.now(timezone.utc) - timedelta(seconds=5)
+        assert StateFreshness.from_observed_at(observed).observed_at_basis == "source"
+
+    def test_as_of_recomputes_age_and_stale(self):
+        read_at = datetime.now(timezone.utc)
+        f = StateFreshness.now(stale_after_ms=30_000).model_copy(
+            update={"observed_at": read_at}
+        )
+        later = f.as_of(read_at + timedelta(seconds=45))
+        assert later.age_ms == 45_000
+        assert later.stale is True
+        assert later.observed_at == read_at
+        assert later.observed_at_basis == "read"
+        assert f.stale is False  # the original record is unchanged
+
+    def test_equipment_freshness_is_marked_read_time(self):
+        mock_result = MagicMock()
+        mock_result.total_count = 0
+        mock_result.summary = {}
+        mock_result.equipment = []
+        skill = MagicMock()
+        skill.execute = AsyncMock(return_value=mock_result)
+        provider = WarehouseStateProvider(equipment_status_skill=skill)
+
+        state = asyncio.run(
+            provider.get_state("wh-1", StateRequirements(equipment=True))
+        )
+
+        assert state.equipment.freshness.observed_at_basis == "read"

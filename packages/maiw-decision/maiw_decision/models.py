@@ -13,6 +13,13 @@ ConstraintViolation
 A single rule that was violated.  Multiple violations may exist per
 evaluation; all are included in the DecisionResult.
 
+UncheckedRule
+-------------
+A rule that applies to the proposal but could not be evaluated (for
+example, no ``asset_id`` to check freshness against, or no clock for a
+time-bound check).  Listed on every DecisionResult so that an outcome
+reached without a check says so.
+
 DecisionRequest
 ---------------
 Input to the DecisionEngine: an ActionProposal paired with a
@@ -73,6 +80,13 @@ class ConstraintViolation(BaseModel):
     details: dict[str, Any] = Field(default_factory=dict)
 
 
+class UncheckedRule(BaseModel):
+    """A rule that applies to the proposal but could not be evaluated."""
+
+    rule: str = Field(description="Machine-readable rule identifier")
+    reason: str = Field(description="Why the rule could not be evaluated")
+
+
 class DecisionRequest(BaseModel):
     """
     Input to the DecisionEngine.
@@ -104,6 +118,9 @@ class DecisionResult(BaseModel):
         The classification result.
     violations:
         All constraint violations found (empty for APPROVED).
+    not_checked:
+        Rules that apply to the proposal but could not be evaluated, with
+        the reason.  Empty when every applicable rule ran.
     evaluated_at:
         UTC timestamp of evaluation.
     engine_version:
@@ -115,6 +132,7 @@ class DecisionResult(BaseModel):
     proposal_id: str
     outcome: DecisionOutcome
     violations: list[ConstraintViolation] = Field(default_factory=list)
+    not_checked: list[UncheckedRule] = Field(default_factory=list)
     evaluated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     engine_version: str = "1.0.0"
     trace_id: str | None = None

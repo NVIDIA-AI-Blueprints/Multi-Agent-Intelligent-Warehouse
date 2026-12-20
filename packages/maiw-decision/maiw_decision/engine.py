@@ -11,10 +11,15 @@ Rules (evaluated in order, first match wins)
 3b. schedule_maintenance whose scheduled_for is missing, unparseable or
     before the engine clock's now → REJECTED (only when a clock is
     configured; see ``DecisionEngine(clock=...)``).
-4. LOW risk + requires_approval=False → APPROVED.
+4. LOW risk + requires_approval=False → APPROVED, unless an equipment rule
+   that applies could not be checked (no asset_id, or schedule_maintenance
+   without a clock) → REQUIRES_HUMAN_APPROVAL.
 5. requires_approval=True (any risk) → REQUIRES_HUMAN_APPROVAL.
 6. MEDIUM / HIGH / CRITICAL risk → REQUIRES_HUMAN_APPROVAL.
 7. Fallback → APPROVED (LOW risk, requires_approval=False, all checks passed).
+
+Every result lists in ``not_checked`` the rules that apply to the proposal
+but could not be evaluated, with the reason, whatever the outcome.
 
 The engine is deliberately small.  It never executes actions, never writes
 to any external system, and has no async I/O.  All evaluation is pure
@@ -38,9 +43,10 @@ from .models import (
     DecisionOutcome,
     DecisionRequest,
     DecisionResult,
+    UncheckedRule,
 )
 
-_ENGINE_VERSION = "1.1.0"
+_ENGINE_VERSION = "1.2.0"
 
 # Every DecisionAuditRecord is logged here as one JSON line, from _build(), so
 # no caller can drop it. Route or retain this logger to keep decisions for
@@ -49,6 +55,17 @@ AUDIT_LOGGER_NAME = "maiw_decision.audit"
 _audit_logger = logging.getLogger(AUDIT_LOGGER_NAME)
 
 _SCHEDULE_MAINTENANCE = "warehouse.equipment.schedule_maintenance"
+
+# Rules reported in DecisionResult.not_checked when they cannot run.
+_RULE_ALL = "decision.all_rules"
+_RULE_DOMAIN_STATE = "state.domain_rules"
+_RULE_EQUIPMENT_FRESHNESS = "state.equipment_freshness"
+_RULE_ASSET_EXISTS = "equipment.asset_exists"
+_RULE_MAINTENANCE_SLOT = "maintenance.scheduled_for"
+# Of those, the ones a LOW-risk proposal may not be auto-approved without.
+_REQUIRED_FOR_AUTO_APPROVAL = frozenset(
+    {_RULE_EQUIPMENT_FRESHNESS, _RULE_ASSET_EXISTS, _RULE_MAINTENANCE_SLOT}
+)
 
 
 class DecisionEngine:
@@ -142,13 +159,31 @@ class DecisionEngine:
                     request=request, outcome=outcome, violations=violations
                 )
 
-        # Rule 4: LOW risk + no approval required → APPROVED
+        # Rule 4: LOW risk + no approval required → APPROVED, unless a rule
+        # that applies could not be checked: then a human decides.
         if proposal.risk_level == RiskLevel.LOW and not proposal.requires_approval:
-            return self._build(
-                request=request,
-                outcome=DecisionOutcome.APPROVED,
-                violations=[],
-            )
+            unchecked = [
+                u.rule
+                for u in self._not_checkable(request)
+                if u.rule in _REQUIRED_FOR_AUTO_APPROVAL
+            ]
+            if unchecked:
+                violations.append(
+                    ConstraintViolation(
+                        rule="approval.required_unchecked",
+                        message=(
+                            "risk_level=low, but these rules could not be "
+                            f"checked: {', '.join(unchecked)}; requires human approval"
+                        ),
+                        details={"not_checked": unchecked},
+                    )
+                )
+                return self._build(
+                    request=request,
+                    outcome=DecisionOutcome.REQUIRES_HUMAN_APPROVAL,
+                    violations=violations,
+                )
+            return self._approve_without_human(request)
 
         # Rule 5+6: requires_approval=True or MEDIUM/HIGH/CRITICAL → human approval
         if proposal.requires_approval or proposal.risk_level in (
@@ -177,11 +212,7 @@ class DecisionEngine:
             )
 
         # Rule 7: Fallback — all checks passed
-        return self._build(
-            request=request,
-            outcome=DecisionOutcome.APPROVED,
-            violations=[],
-        )
+        return self._approve_without_human(request)
 
     def authorize_with_approval(
         self,
@@ -371,9 +402,16 @@ class DecisionEngine:
         self,
         request: DecisionRequest,
         violations: list[ConstraintViolation],
+        *,
+        recheck_wall_clock: bool = False,
     ) -> DecisionOutcome | None:
         """
         Return REQUIRES_FRESH_STATE if equipment state is absent or stale.
+
+        By default staleness is the flag stored when the state was read.
+        With ``recheck_wall_clock`` it is also recomputed from ``observed_at``
+        at this moment (``observed_at`` is wall-clock UTC, so this uses the
+        wall clock, not ``self._clock``).
 
         Returns None if state is acceptable.
         """
@@ -394,9 +432,12 @@ class DecisionEngine:
             )
             return DecisionOutcome.REQUIRES_FRESH_STATE
 
-        if snapshot.is_equipment_stale():
-            age_ms = snapshot.equipment_age_ms() or 0
-            stale_after_ms = snapshot.state.equipment.freshness.stale_after_ms
+        freshness = snapshot.state.equipment.freshness
+        if recheck_wall_clock:
+            freshness = freshness.as_of(datetime.now(timezone.utc))
+        if snapshot.is_equipment_stale() or freshness.stale:
+            age_ms = max(freshness.age_ms or 0, snapshot.equipment_age_ms() or 0)
+            stale_after_ms = freshness.stale_after_ms
             violations.append(
                 ConstraintViolation(
                     rule="state.equipment_stale",
@@ -407,6 +448,8 @@ class DecisionEngine:
                     details={
                         "age_ms": age_ms,
                         "stale_after_ms": stale_after_ms,
+                        "observed_at": freshness.observed_at.isoformat(),
+                        "observed_at_basis": freshness.observed_at_basis,
                         "snapshot_id": snapshot.snapshot_id,
                     },
                 )
@@ -414,6 +457,30 @@ class DecisionEngine:
             return DecisionOutcome.REQUIRES_FRESH_STATE
 
         return None
+
+    def _approve_without_human(
+        self, request: DecisionRequest
+    ) -> tuple[DecisionResult, DecisionAuditRecord]:
+        """
+        Build an APPROVED result for a write that no human will approve.
+
+        Nobody reviews this outcome, so equipment state that has aged past
+        its threshold since it was read is not accepted: the age is
+        recomputed here, not taken from the read. Outcomes that go to a
+        human skip this; the approval path reads state again.
+        """
+        violations: list[ConstraintViolation] = []
+        if request.proposal.domain == "equipment":
+            outcome = self._check_equipment_freshness(
+                request, violations, recheck_wall_clock=True
+            )
+            if outcome is not None:
+                return self._build(
+                    request=request, outcome=outcome, violations=violations
+                )
+        return self._build(
+            request=request, outcome=DecisionOutcome.APPROVED, violations=[]
+        )
 
     def _check_maintenance_slot(
         self,
@@ -468,6 +535,56 @@ class DecisionEngine:
             return DecisionOutcome.REJECTED
         return None
 
+    def _not_checkable(self, request: DecisionRequest) -> list[UncheckedRule]:
+        """
+        List the rules that apply to the proposal but cannot be evaluated.
+
+        Depends only on the proposal and the engine's configuration, not on
+        which rule decided the outcome.
+        """
+        proposal = request.proposal
+        if proposal.risk_level == RiskLevel.READ_ONLY:
+            return [
+                UncheckedRule(
+                    rule=_RULE_ALL,
+                    reason=(
+                        "risk_level=read_only is declared by the proposal; "
+                        "read-only proposals skip every rule"
+                    ),
+                )
+            ]
+        if proposal.domain != "equipment":
+            return [
+                UncheckedRule(
+                    rule=_RULE_DOMAIN_STATE,
+                    reason=f"the engine has no state rules for domain {proposal.domain!r}",
+                )
+            ]
+        unchecked: list[UncheckedRule] = []
+        asset_id = proposal.parameters.get("asset_id")
+        if asset_id is None:
+            unchecked.append(
+                UncheckedRule(
+                    rule=_RULE_EQUIPMENT_FRESHNESS,
+                    reason="no asset_id in the proposal parameters",
+                )
+            )
+        if not asset_id:
+            unchecked.append(
+                UncheckedRule(
+                    rule=_RULE_ASSET_EXISTS,
+                    reason="no asset_id in the proposal parameters",
+                )
+            )
+        if proposal.action == _SCHEDULE_MAINTENANCE and self._clock is None:
+            unchecked.append(
+                UncheckedRule(
+                    rule=_RULE_MAINTENANCE_SLOT,
+                    reason="no clock configured, so scheduled_for is not checked",
+                )
+            )
+        return unchecked
+
     def _build(
         self,
         *,
@@ -480,6 +597,7 @@ class DecisionEngine:
             proposal_id=request.proposal.proposal_id,
             outcome=outcome,
             violations=violations,
+            not_checked=self._not_checkable(request),
             engine_version=_ENGINE_VERSION,
         )
         audit = DecisionAuditRecord.from_result(
