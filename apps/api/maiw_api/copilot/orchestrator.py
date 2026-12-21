@@ -210,6 +210,7 @@ class GovernedActionOrchestrator:
                     risk_level=risk_str,
                     warehouse_id=warehouse_id,
                     proposal_data=proposal.model_dump(mode="json"),
+                    snapshot_id=decision_request.state.snapshot_id,
                 )
             except Exception as exc:
                 logger.error("GovernedActionOrchestrator: add_pending_approval failed — %s", exc)

@@ -29,6 +29,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from maiw_contracts.wave import (
+    OPEN_TASK_STATUSES,
     WaveGetRequest,
     WaveGetResult,
     WaveReprioritizeRequest,
@@ -49,7 +50,6 @@ logger = logging.getLogger(__name__)
 
 SOURCE = "maiw-postgres"
 PRIORITIES = ("low", "medium", "high", "critical")
-OPEN_TASK_STATUSES = ("pending", "in_progress")
 
 _COLUMNS = "SELECT id, kind, status, assignee, payload FROM tasks"
 

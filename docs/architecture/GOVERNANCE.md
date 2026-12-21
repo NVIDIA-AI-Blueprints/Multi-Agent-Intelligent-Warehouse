@@ -207,19 +207,25 @@ When `DecisionEngine` returns `REQUIRES_HUMAN_APPROVAL`:
 ApprovalState: PENDING
     ↓ (operator approves via UI or POST /api/v1/demo/approve)
 ApprovalState: APPROVED
-    ↓ (ActionExecutor.execute() calls consume())
+    ↓ (POST /api/v1/demo/approve calls consume() before ActionExecutor.execute())
 ApprovalState: CONSUMED
 ```
 
 Other transitions: `REJECTED` (operator rejects), `EXPIRED` (TTL exceeded — default 3600 s).
+`consume()` checks the TTL too: an approval that expires before it is consumed moves to
+`EXPIRED` and nothing executes. A consumed approval stays `CONSUMED` even if the execution fails.
 
 **Approval properties:**
 - **Explicit** — requires an active human decision, not implicit model confidence
 - **Expirable** — default approval TTL 3600 s; expired approvals cannot execute (separately,
   `ActionExecutor` refuses a decision older than `max_decision_age_seconds`, default 300 s)
 - **Single-use** — `consume()` transitions to `CONSUMED`; cannot be used again
-- **Bound** — approval is bound to the exact `proposal_id`, `decision_id`, and
-  `warehouse_snapshot_id`; approving for a different proposal is not possible
+- **Bound** — approval is bound to the exact `proposal_id`, `decision_id`, `warehouse_id`
+  and a hash of the proposal's action, domain, parameters, idempotency key, risk level and
+  `requires_approval` (`ActionProposal.content_hash()`);
+  approving for a different proposal, or one changed since, is not possible. It also records the
+  `snapshot_id` the decision was evaluated on. Execution does not require that snapshot: the
+  hard constraints are re-checked on a fresh one at approval time
 
 Approval transitions carry timestamps and actor identity on the `ApprovalRecord`, and
 the store logs create, approve, reject and consume. The record keeps its history after consumption, but the
