@@ -325,6 +325,117 @@ class TestIdempotentReplayMetadata:
         assert not result.backend_response.get("replayed", False)
 
 
+class TestIdempotencyKeyParameterMismatch:
+    """The same key with different parameters is refused, never replayed."""
+
+    @staticmethod
+    def _proposal(worker_ids, key="IDEMP-MISMATCH"):
+        return ActionProposal.for_labor_allocate(
+            task_id="T-001",
+            task_type="PICK",
+            worker_ids=worker_ids,
+            zone="ZONE-A",
+            reason="test",
+            requested_by="test-agent",
+            idempotency_key=key,
+        )
+
+    def test_same_key_different_parameters_is_refused(self):
+        registry = ExecutionRegistry()
+        skill = _labor_skill_mock()
+        executor = LaborActionExecutor(allocate_skill=skill, registry=registry)
+        p1 = self._proposal(["W-001"])
+        p2 = self._proposal(["W-002"])
+
+        async def run():
+            r1 = await executor.execute(p1, _approved_decision(p1.proposal_id))
+            r2 = await executor.execute(p2, _approved_decision(p2.proposal_id))
+            return r1, r2
+
+        r1, r2 = asyncio.run(run())
+
+        assert r1.outcome == ExecutionOutcome.EXECUTED
+        assert r2.outcome == ExecutionOutcome.FAILED
+        assert r2.error_code == "IDEMPOTENCY_KEY_PARAMETER_MISMATCH"
+        assert r2.physical_mutation_occurred is False
+        assert r2.dispatch_status == "not_dispatched"
+        assert r2.backend_response["original_execution_id"] == r1.execution_id
+        assert r2.execution_id != r1.execution_id
+        # Nothing was written, and the first record is untouched.
+        assert skill.execute.call_count == 1
+        assert len(registry) == 1
+        assert registry.get_by_execution_id(r1.execution_id).outcome == (
+            ExecutionOutcome.EXECUTED
+        )
+
+    def test_same_key_same_parameters_still_replays(self):
+        registry = ExecutionRegistry()
+        skill = _labor_skill_mock()
+        executor = LaborActionExecutor(allocate_skill=skill, registry=registry)
+        p1 = self._proposal(["W-001"])
+        p2 = self._proposal(["W-001"])
+
+        async def run():
+            r1 = await executor.execute(p1, _approved_decision(p1.proposal_id))
+            r2 = await executor.execute(p2, _approved_decision(p2.proposal_id))
+            return r1, r2
+
+        _, r2 = asyncio.run(run())
+
+        assert r2.outcome == ExecutionOutcome.NO_OP
+        assert r2.backend_response.get("replayed") is True
+        assert skill.execute.call_count == 1
+
+    def test_fingerprint_ignores_dict_key_order_only(self):
+        from maiw_execution.registry import parameters_fingerprint
+
+        assert parameters_fingerprint({"a": 1, "b": {"x": 1, "y": 2}}) == (
+            parameters_fingerprint({"b": {"y": 2, "x": 1}, "a": 1})
+        )
+        assert parameters_fingerprint({"a": [1, 2]}) != parameters_fingerprint(
+            {"a": [2, 1]}
+        )
+        assert parameters_fingerprint({"a": 1}) != parameters_fingerprint({"a": 2})
+
+    def test_record_without_a_stored_hash_still_replays(self):
+        """Records journaled before the field existed keep the old behaviour."""
+        registry = ExecutionRegistry()
+        skill = _labor_skill_mock()
+        executor = LaborActionExecutor(allocate_skill=skill, registry=registry)
+        p1 = self._proposal(["W-001"])
+        p2 = self._proposal(["W-002"])
+
+        async def run():
+            r1 = await executor.execute(p1, _approved_decision(p1.proposal_id))
+            registry.get_by_execution_id(r1.execution_id).parameters_hash = None
+            return await executor.execute(p2, _approved_decision(p2.proposal_id))
+
+        r2 = asyncio.run(run())
+
+        assert r2.outcome == ExecutionOutcome.NO_OP
+        assert skill.execute.call_count == 1
+
+    def test_mismatch_is_refused_after_a_journal_restart(self, tmp_path):
+        from maiw_execution import JsonFileExecutionRegistry
+
+        skill = _labor_skill_mock()
+        first = LaborActionExecutor(
+            allocate_skill=skill, registry=JsonFileExecutionRegistry(tmp_path)
+        )
+        p1 = self._proposal(["W-001"])
+        asyncio.run(first.execute(p1, _approved_decision(p1.proposal_id)))
+
+        restarted = LaborActionExecutor(
+            allocate_skill=skill, registry=JsonFileExecutionRegistry(tmp_path)
+        )
+        p2 = self._proposal(["W-002"])
+        r2 = asyncio.run(restarted.execute(p2, _approved_decision(p2.proposal_id)))
+
+        assert r2.outcome == ExecutionOutcome.FAILED
+        assert r2.error_code == "IDEMPOTENCY_KEY_PARAMETER_MISMATCH"
+        assert skill.execute.call_count == 1
+
+
 class TestUnknownPreventsRetry:
     """After outcome=UNKNOWN, subsequent call with same idempotency_key returns UNKNOWN (no retry)."""
 
