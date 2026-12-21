@@ -1,6 +1,6 @@
-fastapi==0.167.0  # exact version CORE CI is tested on; keep within requirements.txt range
+fastapi==0.168.3  # exact version CORE CI is tested on; keep within requirements.txt range
 starlette==1.10.0  # exact version CORE CI is tested on; keep within requirements.txt range
-uvicorn[standard]==0.56.0
+uvicorn[standard]==0.58.0
 pydantic>=2.7
 httpx>=0.29.0
 python-dotenv>=1.0
