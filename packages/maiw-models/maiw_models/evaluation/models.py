@@ -26,8 +26,10 @@ Key invariants:
   - Evaluation results must not contaminate Copilot conversation or approval queues.
 
 Reproducibility identity: dataset_id + prompt_hash + model_id + deployment_id
-+ context_snapshot_id uniquely identify an evaluation run.  Timestamps are NOT
-part of the identity (they change on re-run; they belong in the result only).
++ context_snapshot_id + warehouse_state_snapshot_id + messages_hash + case_hash
++ grader_version + semantic_checksum uniquely identify an evaluation run.
+Timestamps are NOT part of the identity (they change on re-run; they belong in
+the result only).
 """
 
 from __future__ import annotations
@@ -207,12 +209,27 @@ def make_evaluation_run_key(
     deployment_id: str,
     context_snapshot_id: str | None,
     warehouse_state_snapshot_id: str | None,
+    *,
+    messages_hash: str = "",
+    case_hash: str = "",
+    grader_version: str = "",
+    semantic_checksum: str = "",
 ) -> str:
     """
     Deterministic evaluation run identity key.
 
     Timestamps are excluded — re-running the same input on the same model
     must produce the same key.  Use this for dedup and cross-model comparison.
+
+    prompt_hash covers the user prompt only.  The other hashes cover the rest of
+    what changes a result, so two runs with the same key were scored on the
+    same input:
+      messages_hash:     the exact messages sent to the model (system prompt
+                         included)
+      case_hash:         the whole evaluation case (expected values, required
+                         facts, forbidden claims, risk and reasoning levels)
+      grader_version:    the graders that scored the response
+      semantic_checksum: the dataset the case came from
     """
     identity = {
         "dataset_id": dataset_id,
@@ -221,6 +238,10 @@ def make_evaluation_run_key(
         "deployment_id": deployment_id,
         "context_snapshot_id": context_snapshot_id or "",
         "warehouse_state_snapshot_id": warehouse_state_snapshot_id or "",
+        "messages_hash": messages_hash,
+        "case_hash": case_hash,
+        "grader_version": grader_version,
+        "semantic_checksum": semantic_checksum,
     }
     canonical = json.dumps(identity, sort_keys=True)
     return hashlib.sha256(canonical.encode()).hexdigest()

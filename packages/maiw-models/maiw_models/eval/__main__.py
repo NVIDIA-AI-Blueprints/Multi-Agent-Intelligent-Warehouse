@@ -210,7 +210,7 @@ def _make_dry_run_result(
     )
     from maiw_models.evaluation.fixtures import (
         FIXTURE_DATASET_ID,
-        FIXTURE_DATAPACK_CHECKSUM,
+        compute_dataset_checksum,
     )
     from maiw_models.evaluation.runner import record_router_selection
     from maiw_models.routing import PolicyFilter
@@ -221,6 +221,7 @@ def _make_dry_run_result(
 
     policy_filter = PolicyFilter(registry)
     case_results = []
+    checksum = compute_dataset_checksum(cases)
 
     for case in cases:
         messages = _build_fixture_messages(case)
@@ -236,7 +237,7 @@ def _make_dry_run_result(
                     evaluation_run_key="dry-run-no-inference",
                     case_id=case.case_id,
                     dataset_id=FIXTURE_DATASET_ID,
-                    semantic_checksum=FIXTURE_DATAPACK_CHECKSUM,
+                    semantic_checksum=checksum,
                     scenario_id=case.case_id,
                     context_snapshot_id=case.context_snapshot_id,
                     warehouse_state_snapshot_id=None,
@@ -264,7 +265,7 @@ def _make_dry_run_result(
 
     metadata = BenchmarkMetadata(
         dataset_id=FIXTURE_DATASET_ID,
-        semantic_checksum=FIXTURE_DATAPACK_CHECKSUM,
+        semantic_checksum=checksum,
         run_timestamp=datetime.now(timezone.utc).isoformat(),
         cases_count=len(cases),
         models_evaluated=[],
