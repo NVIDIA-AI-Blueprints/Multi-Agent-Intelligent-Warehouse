@@ -243,12 +243,12 @@ model IDs. Operators override via env var for self-hosted or alternate deploymen
 
 ### Nemotron model roles
 
-| Role | Generation | Default (v2.1.0) | Routing use |
+| Role | Generation | Default (2026-12-29) | Routing use |
 |------|------------|------------------|-------------|
-| `lightning` | Nemotron 3.5 | enabled | LOW reasoning; also serves MEDIUM by default (fallback from `nano`) |
+| `lightning` | Nemotron 3.5 | enabled | LOW reasoning |
 | `nano` | Nemotron 3 | disabled — hosted endpoint retired 2026-09-01 | Preferred for MEDIUM reasoning when enabled on a self-hosted NIM |
-| `super` | Nemotron 3 | disabled — hosted endpoint retired 2026-10-19 | Preferred for HIGH reasoning / CRITICAL risk when re-enabled (`NEMOTRON_SUPER_ENABLED=true`, self-hosted Super NIM only) |
-| `ultra` | Nemotron 3 | enabled | Serves HIGH reasoning and CRITICAL risk by default (fallback from `super`); teacher/judge tasks |
+| `super` | Nemotron 3.5 (`nemotron-3.5-super-vl-120b-a12b`, hosted); Nemotron 3 (`nemotron-3-super-120b-a12b`, self-hosted NIM only) | enabled | HIGH reasoning / CRITICAL risk; also MEDIUM by default (fallback from `nano`) |
+| `ultra` | Nemotron 3 | enabled — hosted endpoint has answered HTTP 404 since 2026-12-29 | Fallback for `super`; teacher/judge tasks |
 | `nano-omni` | Nemotron 3 *(no verified model ID yet)* | disabled | Multimodal (IMAGE/VIDEO/AUDIO) — operator must configure |
 
 ---
@@ -543,15 +543,15 @@ inform model selection decisions; they do not change live routing.
 NEMOTRON_LIGHTNING_ENABLED=true       # default true
 NEMOTRON_NANO_ENABLED=false          # default false — hosted endpoint retired 2026-09-01;
                                       # enable only with a self-hosted NIM serving that exact ID
-NEMOTRON_SUPER_ENABLED=false         # default false — hosted endpoint retired 2026-10-19;
-                                      # enable only with a self-hosted Super NIM
-NEMOTRON_ULTRA_ENABLED=true           # default true — serves HIGH reasoning / CRITICAL risk (slower)
+NEMOTRON_SUPER_ENABLED=true          # default true — HIGH/MEDIUM reasoning, CRITICAL risk
+NEMOTRON_ULTRA_ENABLED=true           # default true — fallback for Super; judge tasks (slower)
 NEMOTRON_NANO_OMNI_ENABLED=false      # default false — no verified VL model ID
 
 # ── Override physical model IDs ────────────────────────────────────────────────
 NEMOTRON_LIGHTNING_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
 NEMOTRON_NANO_MODEL=nvidia/nemotron-3-nano-30b-a3b
-NEMOTRON_SUPER_MODEL=nvidia/nemotron-3-super-120b-a12b
+NEMOTRON_SUPER_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b   # hosted; a self-hosted NIM may
+                                      # use nvidia/nemotron-3-super-120b-a12b
 NEMOTRON_ULTRA_MODEL=nvidia/nemotron-3-ultra-550b-a55b
 # Nano Omni: operator MUST set to a confirmed VL model ID before enabling.
 # NEMOTRON_NANO_OMNI_MODEL=<verified-vl-model-id>
