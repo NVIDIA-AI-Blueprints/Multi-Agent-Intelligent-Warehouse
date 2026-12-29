@@ -73,6 +73,14 @@ class ApprovedDeployment:
     generation: str
     provider: str = "nvidia-nim"
     note: str = ""
+    # Exact identities the provider may report for this deployment besides
+    # ``model_id`` itself.  Each entry is reviewed like the table: no prefix,
+    # case or pattern matching, and no entry can be another deployment's ID.
+    reported_ids: tuple[str, ...] = ()
+    # Thinking-token cap sent when a HIGH-reasoning request turns thinking on.
+    # 0 sends none (and leaves LLM_REASONING_BUDGET in charge): hosted Nemotron
+    # 3 Ultra rejects the field with HTTP 400.
+    reasoning_budget: int = 0
 
 
 # Canonical approved physical deployments.
@@ -86,8 +94,15 @@ class ApprovedDeployment:
 # by default in the registry (see registry._ENABLED_DEFAULTS).
 # ``nvidia/nemotron-3-super-120b-a12b`` likewise stays approved for self-hosted
 # NIMs, but the hosted endpoint retired it on 2026-10-19 (completions return
-# HTTP 404 while /v1/models still lists it), so Super is disabled by default and
-# HIGH reasoning / CRITICAL risk default to Ultra (v2.1.0).
+# HTTP 404 while /v1/models still lists it; HTTP 410 end-of-life since).
+#
+# ``nvidia/nemotron-3.5-super-vl-120b-a12b`` (Nemotron 3.5 Super) is the hosted
+# Super deployment and the Super default since 2026-12-29, when hosted Ultra
+# began answering HTTP 404 "Function ... Not found for account".  Probed that
+# day: plain completion, forced tool call and JSON output all answered (0.6-3s).
+# The endpoint reports the serving model as
+# ``private/nvidia/nemotron-3.5-super-120b-a12b``, so that exact identity is
+# listed in ``reported_ids``; any other reported identity is still a mismatch.
 #
 # There is deliberately no Nano-Omni entry: no multimodal Nemotron 3 model has
 # been qualified for MAIW, so the vision role fails closed (MODEL_UNAVAILABLE /
@@ -106,8 +121,20 @@ APPROVED_DEPLOYMENTS: tuple[ApprovedDeployment, ...] = (
     ),
     ApprovedDeployment(
         role="super",
+        model_id="nvidia/nemotron-3.5-super-vl-120b-a12b",
+        generation="nemotron-3.5",
+        note="hosted Super since 2026-12-29",
+        reported_ids=("private/nvidia/nemotron-3.5-super-120b-a12b",),
+        # Without a cap it can spend the whole LLM_MAX_TOKENS (2000) thinking:
+        # the Demo Mode analysis was cut off at 1777 reasoning tokens with no
+        # answer.  The endpoint honours the cap (2026-12-29 probe: 511/512).
+        reasoning_budget=1024,
+    ),
+    ApprovedDeployment(
+        role="super",
         model_id="nvidia/nemotron-3-super-120b-a12b",
         generation="nemotron-3",
+        note="hosted endpoint end-of-life 2026-10-19; self-hosted NIM only",
     ),
     ApprovedDeployment(
         role="ultra",
@@ -131,6 +158,9 @@ class ResolvedDeployment:
     generation: str
     provider: str
     deployment_mode: DeploymentMode
+    # Exact provider-reported identities accepted besides ``model_id``
+    # (copied from the approved table; empty for most deployments).
+    reported_ids: tuple[str, ...] = ()
 
 
 class DeploymentResolver:
@@ -156,9 +186,26 @@ class DeploymentResolver:
                 )
             if not entry.model_id or entry.model_id != entry.model_id.strip():
                 raise ValueError(f"Invalid approved model ID {entry.model_id!r}.")
+            if entry.reasoning_budget < 0:
+                raise ValueError(
+                    f"Negative reasoning budget for {entry.model_id!r}."
+                )
             if entry.model_id in by_id:
                 raise ValueError(f"Duplicate approved model ID {entry.model_id!r}.")
             by_id[entry.model_id] = entry
+        all_ids = set(by_id)
+        for entry in by_id.values():
+            for alias in entry.reported_ids:
+                if not alias or alias != alias.strip():
+                    raise ValueError(
+                        f"Invalid reported identity {alias!r} for {entry.model_id!r}."
+                    )
+                if alias in all_ids:
+                    raise ValueError(
+                        f"Reported identity {alias!r} for {entry.model_id!r} is "
+                        "itself an approved model ID."
+                    )
+                all_ids.add(alias)
         self._by_id = by_id
 
     # ── queries ──────────────────────────────────────────────────────────────
@@ -168,6 +215,23 @@ class DeploymentResolver:
 
     def approved_for_role(self, role: str) -> list[str]:
         return [e.model_id for e in self._by_id.values() if e.role == role]
+
+    def accepts_reported_identity(self, model_id: str, reported: object) -> bool:
+        """
+        True when ``reported`` is exactly ``model_id`` or exactly one of the
+        identities the table lists for that approved deployment.
+        """
+        if not isinstance(reported, str):
+            return False
+        if reported == model_id:
+            return True
+        entry = self._by_id.get(model_id)
+        return entry is not None and reported in entry.reported_ids
+
+    def reasoning_budget_for(self, model_id: str) -> int:
+        """Thinking-token cap for an approved model ID (0: send none)."""
+        entry = self._by_id.get(model_id)
+        return entry.reasoning_budget if entry is not None else 0
 
     def generation_for(self, model_id: str) -> str | None:
         """Generation bound to an approved physical model ID (None if unknown)."""
@@ -228,6 +292,7 @@ class DeploymentResolver:
             generation=entry.generation,
             provider=entry.provider,
             deployment_mode=deployment_mode,
+            reported_ids=entry.reported_ids,
         )
 
     @staticmethod
@@ -238,7 +303,8 @@ class DeploymentResolver:
         Compare the provider-reported model with the dispatched deployment.
 
         Returns True only when the provider reported exactly the dispatched
-        ID.  Fails closed otherwise (v2.0.1 round 3):
+        ID, or exactly one of the identities the approved table lists for that
+        deployment (``reported_ids``).  Fails closed otherwise (v2.0.1 round 3):
 
         * missing / empty / whitespace-only identity → ``ModelIdentityUnverifiable``
           (``reason="MISSING"``)
@@ -268,7 +334,10 @@ class DeploymentResolver:
                 role=resolved.role,
                 reason="MALFORMED",
             )
-        if reported_model_id != resolved.model_id:
+        if (
+            reported_model_id != resolved.model_id
+            and reported_model_id not in resolved.reported_ids
+        ):
             raise ModelIdentityMismatch(
                 f"MODEL_IDENTITY_MISMATCH: dispatched approved model "
                 f"{resolved.model_id!r} (role {resolved.role!r}) but the provider "

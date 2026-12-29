@@ -364,10 +364,10 @@ Deploy NIMs on your own infrastructure for data privacy, cost control, and custo
    # Self-hosted LLM NIM
    # Security: Use HTTPS for production deployments. HTTP is only acceptable for localhost/development.
    # MAIW_NIM_BASE_URL overrides LLM_NIM_URL for ModelGateway inference. The NIM must serve
-   # the approved model ID of every enabled role; Super is disabled by default, so enable it
-   # only when this NIM serves nvidia/nemotron-3-super-120b-a12b.
+   # the approved model ID of every enabled role; the default Super model is the hosted
+   # Nemotron 3.5 Super, so select the self-hosted Nemotron 3 Super ID explicitly.
    MAIW_NIM_BASE_URL=https://your-nim-host:8000/v1  # Use https:// for production
-   NEMOTRON_SUPER_ENABLED=true  # self-hosted Super only
+   NEMOTRON_SUPER_MODEL=nvidia/nemotron-3-super-120b-a12b  # self-hosted Super
    # MAIW_NIM_API_KEY=...       # overrides NVIDIA_API_KEY for this LLM endpoint, if it needs auth
    
    # Self-hosted Embedding NIM
