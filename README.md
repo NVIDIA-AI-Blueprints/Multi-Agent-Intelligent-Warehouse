@@ -88,7 +88,7 @@ cd src/ui/web && npm install && npm start
 2. In **OBSERVE**, click **Run MAIW Analysis**. OperationsCoordinationAgent follows its SOP, and the stage rail moves through **REASON** (evidence, interpretation, skills, recommended response), **PROPOSE** and **DECIDE** (the DecisionEngine's constraint checks).
 3. In **APPROVE**, approve the pending action. **EXECUTE** performs the governed write, and **OUTCOME** compares the KPIs before and after.
 4. Open **COPILOT** (top right; enabled once a scenario is running) and ask:
-   - "What is the current wave risk?" (ASK)
+   - "What is the risk on Wave 17?" (ASK; naming an entity captures the OperationalContextSnapshot shown in WORLD → CONTEXT)
    - "What should I do about the labor shortage?" (ANALYZE)
    - "Did it work?" (OBSERVE_OUTCOME)
 5. Open **WORLD**: the DataPack (**BASE**), the scenario and live layers (**SCENARIO**, **LIVE**), the Operational Graph (**GRAPH**; search for "Wave 17"), and the OperationalContextSnapshot each decision used (**CONTEXT**).
@@ -99,7 +99,7 @@ cd src/ui/web && npm install && npm start
 | Symptom | Cause and fix |
 |---------|---------------|
 | "Could not start scenario" or other actions fail with `403 CROSS_ORIGIN_REQUEST_FORBIDDEN` | The UI is open on an origin the API does not accept. By default only `localhost` and `127.0.0.1` on ports 3000 and 3001 may change state. Use one of those, or add the origin to `CORS_ORIGINS` for the API, for example `CORS_ORIGINS=http://localhost:<port>`. |
-| "Analysis failed: MODEL UNAVAILABLE" | The API has no usable `NVIDIA_API_KEY`: it is not set in the API's environment, is invalid, or has no access to the model the request is routed to (Ultra for the analysis). The API log shows the failed model call. |
+| "Analysis failed: MODEL UNAVAILABLE" | The API has no usable `NVIDIA_API_KEY`: it is not set in the API's environment, is invalid, or has no access to the model the request is routed to (for the analysis, the hosted Nemotron 3.5 Super, with Ultra as fallback). The API log shows the failed model call. |
 | `/api/v1/ready` returns 503 | The API is not running the demo profile, usually because `.env` came from `.env.example`. Use a `.env` with only the key (step 3), or start with `./scripts/start_demo_mode.sh`. |
 | Equipment, Operations and Safety pages, or their `/api/v1` routes, return 500 | These legacy pages read PostgreSQL, which Demo Mode does not run. They need the full stack ([DEPLOYMENT.md](DEPLOYMENT.md)). |
 

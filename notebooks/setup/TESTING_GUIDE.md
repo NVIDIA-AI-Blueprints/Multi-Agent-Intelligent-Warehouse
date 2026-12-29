@@ -91,7 +91,7 @@ def test_notebook_structure():
     assert len(code_cells) > 0, "Notebook should have code cells"
     
     # Check for required sections
-    content = ' '.join([c.get('source', '') for c in nb['cells']])
+    content = ' '.join(''.join(c.get('source', [])) for c in nb['cells'])  # source is a list of lines
     required_sections = [
         'Prerequisites',
         'Repository Setup',
