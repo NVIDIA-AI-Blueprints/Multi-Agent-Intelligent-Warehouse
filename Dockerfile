@@ -41,7 +41,7 @@ RUN npm run build
 # Same Python image as Dockerfile.mcp, pinned by tag + digest (it was the
 # floating python:3.11-slim). The final stage copies site-packages from
 # /usr/local/lib/python3.11, so a Python minor change must update that path.
-FROM python:3.11.18-slim-trixie@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 AS backend-deps
+FROM python:3.11.18-slim-trixie@sha256:460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d AS backend-deps
 
 WORKDIR /app
 
@@ -68,7 +68,7 @@ RUN pip install --no-cache-dir \
 # =============================================================================
 # Final Runtime Stage
 # =============================================================================
-FROM python:3.11.18-slim-trixie@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 AS final
+FROM python:3.11.18-slim-trixie@sha256:460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d AS final
 
 # Set working directory
 WORKDIR /app
