@@ -421,9 +421,10 @@ MAIW v2 permits **only Nemotron 3 and Nemotron 3.5** for production and qualific
 
 | Role | Model ID | Generation | Status |
 |------|----------|------------|--------|
-| `lightning` | `nvidia/nemotron-3.5-lightning-30b-a3b` | `nemotron-3.5` | Approved, **enabled** — LOW and MEDIUM reasoning |
-| `ultra` | `nvidia/nemotron-3-ultra-550b-a55b` | `nemotron-3` | Approved, **enabled** — HIGH reasoning and CRITICAL risk |
-| `super` | `nvidia/nemotron-3-super-120b-a12b` | `nemotron-3` | Approved, disabled (hosted endpoint retired 2026-10-19; self-hosted NIM only) |
+| `lightning` | `nvidia/nemotron-3.5-lightning-30b-a3b` | `nemotron-3.5` | Approved, **enabled** — LOW reasoning |
+| `super` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | `nemotron-3.5` | Approved, **enabled** (default since 2026-12-29) — HIGH and MEDIUM reasoning, CRITICAL risk |
+| `super` | `nvidia/nemotron-3-super-120b-a12b` | `nemotron-3` | Approved for a self-hosted NIM (`NEMOTRON_SUPER_MODEL`); hosted endpoint retired 2026-10-19 |
+| `ultra` | `nvidia/nemotron-3-ultra-550b-a55b` | `nemotron-3` | Approved, **enabled** — fallback for Super; judge/teacher tasks. The hosted endpoint has answered HTTP 404 since 2026-12-29 |
 | `nano` | `nvidia/nemotron-3-nano-30b-a3b` | `nemotron-3` | Approved, disabled (hosted endpoint retired 2026-09-01; self-hosted NIM only) |
 | `nano-omni` | — | `nemotron-3` | No approved deployment; vision requests fail closed |
 
@@ -624,9 +625,9 @@ This notebook walks through the full 17-step journey — from environment valida
 |----------|---------|-------------|
 | `LLM_NIM_URL` | `https://integrate.api.nvidia.com/v1` | NIM inference endpoint |
 | `LLM_MODEL` | `nvidia/nemotron-3.5-lightning-30b-a3b` | Default model ID for callers that bypass ModelGateway |
-| `NEMOTRON_LIGHTNING_ENABLED` | `true` | Lightning role (LOW and MEDIUM reasoning) |
-| `NEMOTRON_ULTRA_ENABLED` | `true` | Ultra role (HIGH reasoning, CRITICAL risk) |
-| `NEMOTRON_SUPER_ENABLED` | `false` | Super role; enable only for a self-hosted Super NIM (hosted endpoint retired) |
+| `NEMOTRON_LIGHTNING_ENABLED` | `true` | Lightning role (LOW reasoning) |
+| `NEMOTRON_SUPER_ENABLED` | `true` | Super role (HIGH and MEDIUM reasoning, CRITICAL risk); hosted Nemotron 3.5 Super by default |
+| `NEMOTRON_ULTRA_ENABLED` | `true` | Ultra role (fallback for Super; judge/teacher tasks) |
 | `NEMOTRON_NANO_ENABLED` | `false` | Nano role; enable only for a self-hosted Nano NIM (hosted endpoint retired) |
 | `NEMOTRON_<ROLE>_MODEL` | approved ID per role | May only name that role's approved model ID; anything else fails closed |
 

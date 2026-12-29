@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from maiw_mcp.deadline import RequestDeadline
 
 from maiw_mcp.deadline import RequestDeadlineExceeded
+from maiw_models.deployment import default_resolver
 
 load_dotenv()
 
@@ -566,13 +567,16 @@ class NIMClient:
                 # Cache the response (skip for streaming) under the same key —
                 # v2.0.1 round 4 (fourth re-audit NEW4-P2-04): ONLY after the
                 # provider-reported identity matched the dispatched model
-                # exactly (the same rule ModelGateway enforces).  A missing,
+                # exactly, or exactly an identity the approved table lists for
+                # it (the same rule ModelGateway enforces).  A missing,
                 # malformed or mismatched identity is returned to the caller
                 # (which fails closed) but never cached, so a fixed provider is
                 # called afresh instead of replaying a stale failure / an
                 # unverified answer for the TTL.
                 if cache_key is not None:
-                    if llm_response.provider_model == effective_model:
+                    if default_resolver().accepts_reported_identity(
+                        effective_model, llm_response.provider_model
+                    ):
                         await self._cache_response(cache_key, llm_response)
                     else:
                         logger.warning(
