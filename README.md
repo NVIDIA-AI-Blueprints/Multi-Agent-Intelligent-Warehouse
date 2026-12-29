@@ -88,7 +88,7 @@ cd src/ui/web && npm install && npm start
 2. In **OBSERVE**, click **Run MAIW Analysis**. OperationsCoordinationAgent follows its SOP, and the stage rail moves through **REASON** (evidence, interpretation, skills, recommended response), **PROPOSE** and **DECIDE** (the DecisionEngine's constraint checks).
 3. In **APPROVE**, approve the pending action. **EXECUTE** performs the governed write, and **OUTCOME** compares the KPIs before and after.
 4. Open **COPILOT** (top right; enabled once a scenario is running) and ask:
-   - "What is the current wave risk?" (ASK)
+   - "What is the risk on Wave 17?" (ASK; naming an entity captures the OperationalContextSnapshot shown in WORLD → CONTEXT)
    - "What should I do about the labor shortage?" (ANALYZE)
    - "Did it work?" (OBSERVE_OUTCOME)
 5. Open **WORLD**: the DataPack (**BASE**), the scenario and live layers (**SCENARIO**, **LIVE**), the Operational Graph (**GRAPH**; search for "Wave 17"), and the OperationalContextSnapshot each decision used (**CONTEXT**).
