@@ -61,6 +61,22 @@ import xgboost as xgb
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+def mape_excluding_zero_actuals(y_true, y_pred):
+    """MAPE in percent over the points where the actual value is not zero.
+
+    MAPE divides by the actual value, so a zero-demand day has no defined
+    percentage error. Those days are left out of the mean. Returns
+    ``(mape, n_excluded)``; ``mape`` is NaN when every actual is zero.
+    """
+    y_true = np.asarray(y_true, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
+    nonzero = y_true != 0
+    n_excluded = int(np.count_nonzero(~nonzero))
+    if not nonzero.any():
+        return float("nan"), n_excluded
+    errors = np.abs((y_true[nonzero] - y_pred[nonzero]) / y_true[nonzero])
+    return float(np.mean(errors) * 100), n_excluded
+
 @dataclass
 class ModelConfig:
     """Advanced model configuration"""
@@ -436,7 +452,12 @@ class AdvancedRAPIDSForecastingAgent:
             mae = mean_absolute_error(y_test, y_pred)
             rmse = np.sqrt(mse)
             r2 = r2_score(y_test, y_pred)
-            mape = np.mean(np.abs((y_test - y_pred) / y_test)) * 100
+            mape, mape_excluded = mape_excluding_zero_actuals(y_test, y_pred)
+            if mape_excluded:
+                logger.info(
+                    f"{model_name}: {mape_excluded} of {len(y_test)} zero-demand test "
+                    "days left out of MAPE"
+                )
             
             # Cross-validation scores
             tscv = TimeSeriesSplit(n_splits=self.config.cross_validation_folds)
@@ -496,7 +517,7 @@ class AdvancedRAPIDSForecastingAgent:
                         datetime.now(),
                         'advanced',
                         float(accuracy_score),
-                        float(mape),
+                        float(mape) if np.isfinite(mape) else None,
                         int(training_time / 60),  # Convert seconds to minutes
                         1,  # One model per training
                         'completed'

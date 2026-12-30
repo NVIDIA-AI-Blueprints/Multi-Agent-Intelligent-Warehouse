@@ -528,8 +528,12 @@ used exclusively by the offline Model Gateway Evaluation Lab (WS3).
 - Never creates `ActionProposal`, approval, or MCP write operations
 - Never modifies Copilot conversation or approval queues
 
-**Reproducibility identity:** `dataset_id + prompt_hash + model_id + deployment_id + context_snapshot_id`
-uniquely identifies an evaluation run. Timestamps are not part of the identity.
+**Reproducibility identity:** `dataset_id + prompt_hash + model_id + deployment_id + context_snapshot_id
++ warehouse_state_snapshot_id + messages_hash + case_hash + grader_version + semantic_checksum`
+uniquely identifies an evaluation run (`make_evaluation_run_key`). `messages_hash` covers the exact
+messages sent (system prompt included), `case_hash` the whole case, `grader_version` the source of the
+graders module, and `semantic_checksum` the cases in the run (`run_benchmark`) or the single case
+(`run_case`, unless a checksum is passed). Timestamps are not part of the identity.
 
 The Evaluation Lab is **not** the production routing authority. Evaluation results
 inform model selection decisions; they do not change live routing.
