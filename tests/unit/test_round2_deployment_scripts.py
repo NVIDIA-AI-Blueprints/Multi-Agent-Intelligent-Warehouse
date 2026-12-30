@@ -258,10 +258,13 @@ def test_preflight_accepts_approved_defaults(tmp_path):
     env = _base_env(tmp_path, _free_port())
     res = _run("preflight_reference_deployment.sh", env)
     out = res.stdout + res.stderr
-    # v2.1.0 defaults: Lightning + Ultra; hosted Super retired, disabled
+    # Defaults since 2026-12-29: Lightning, Super (hosted Nemotron 3.5 Super)
+    # and Ultra enabled; Nano disabled
     assert "PASS  role=ultra" in out and "nvidia/nemotron-3-ultra-550b-a55b" in out
     assert "PASS  role=lightning" in out
-    assert "INFO  role=super" in out
+    assert "PASS  role=super" in out
+    assert "nvidia/nemotron-3.5-super-vl-120b-a12b" in out
+    assert "INFO  role=nano " in out
     assert "FAIL  role=" not in out
 
 
@@ -436,11 +439,12 @@ def test_lifecycle_start_status_smoke_restart_stop(tmp_path, decoy):
         smoke = _run("smoke_test_reference_deployment.sh", env)
         assert smoke.returncode == 0, smoke.stdout + smoke.stderr
         assert "Physical model identity" in smoke.stdout
-        # default (MEDIUM) inference resolves to Lightning; status also sends
-        # one dispatch probe per enabled role (Lightning, Ultra)
+        # default (MEDIUM) inference falls back from Nano to Super; status also
+        # sends one dispatch probe per enabled role (Lightning, Super, Ultra)
         assert "nvidia/nemotron-3.5-lightning-30b-a3b" in smoke.stdout
         assert set(provider.models) <= {
             "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "nvidia/nemotron-3.5-super-vl-120b-a12b",
             "nvidia/nemotron-3-ultra-550b-a55b",
         }
 

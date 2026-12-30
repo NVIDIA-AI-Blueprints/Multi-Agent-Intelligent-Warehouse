@@ -191,13 +191,20 @@ class TestRegistryReadiness:
         assert nano is not None
         assert nano.enabled is False
 
-    def test_super_disabled_ultra_enabled_by_default(self):
-        # v2.1.0: hosted Nemotron 3 Super retired 2026-10-19; Ultra serves HIGH.
+    def test_super_and_ultra_enabled_by_default(self):
+        # 2026-12-29: Super is on again, bound to the hosted Nemotron 3.5 Super
+        # (hosted Nemotron 3 Super retired 2026-10-19); Ultra is its fallback.
         with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("NEMOTRON_SUPER_ENABLED", None)
-            os.environ.pop("NEMOTRON_ULTRA_ENABLED", None)
+            for key in (
+                "NEMOTRON_SUPER_ENABLED",
+                "NEMOTRON_SUPER_MODEL",
+                "NEMOTRON_ULTRA_ENABLED",
+            ):
+                os.environ.pop(key, None)
             reg = ModelRegistry()
-        assert reg.get_enabled_by_role("super") is None
+        super_cap = reg.get_enabled_by_role("super")
+        assert super_cap is not None
+        assert super_cap.model_id == "nvidia/nemotron-3.5-super-vl-120b-a12b"
         ultra_cap = reg.get_enabled_by_role("ultra")
         assert ultra_cap is not None
         assert ultra_cap.enabled is True
@@ -210,9 +217,10 @@ class TestRegistryReadiness:
         assert nano.enabled is True
 
     def test_medium_reasoning_falls_back_to_lightning_when_nano_disabled(self):
-        with patch.dict(os.environ, {}, clear=False):
+        # With Super off too (NEMOTRON_SUPER_ENABLED=false); by default MEDIUM
+        # falls back from Nano to Super (tests/api/test_hosted_super_35.py).
+        with patch.dict(os.environ, {"NEMOTRON_SUPER_ENABLED": "false"}, clear=False):
             os.environ.pop("NEMOTRON_NANO_ENABLED", None)
-            os.environ.pop("NEMOTRON_SUPER_ENABLED", None)
             os.environ.pop("NEMOTRON_LIGHTNING_ENABLED", None)
             reg = ModelRegistry()
         router = ModelRouter(reg)
@@ -232,8 +240,9 @@ class TestRegistryReadiness:
         enabled = reg.all_enabled()
         roles = [c.role for c in enabled]
         assert "nano" not in roles
-        assert "super" not in roles
+        assert "super" in roles
         assert "ultra" in roles
+        assert all(c.enabled for c in enabled)
 
 
 # ── D. Cache key correctness ──────────────────────────────────────────────────

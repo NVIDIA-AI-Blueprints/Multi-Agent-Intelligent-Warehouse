@@ -91,7 +91,7 @@ def test_notebook_structure():
     assert len(code_cells) > 0, "Notebook should have code cells"
     
     # Check for required sections
-    content = ' '.join([c.get('source', '') for c in nb['cells']])
+    content = ' '.join(''.join(c.get('source', [])) for c in nb['cells'])  # source is a list of lines
     required_sections = [
         'Prerequisites',
         'Repository Setup',
@@ -253,7 +253,7 @@ jupyter nbconvert --to python notebooks/setup/complete_setup_guide.ipynb --stdou
 
 1. **Missing Dependencies**
    - Test with Python < 3.11
-   - Test with Node.js < 18.17.0
+   - Test with Node.js < 20.19.0
    - Test with missing Docker
 
 2. **Existing Setup**

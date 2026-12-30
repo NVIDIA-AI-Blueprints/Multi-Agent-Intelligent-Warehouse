@@ -241,6 +241,54 @@ describe('deriveRailState — SSE to rail stage mapping', () => {
     expect(result.waitingForApproval).toBe(false);
   });
 
+  it('APPROVE stays current when /demo/analyze publishes OBSERVE_OUTCOME before any approval', () => {
+    // Real /demo/analyze order for a decision that needs a human: the backend
+    // refreshes state (OBSERVE_OUTCOME) right after DECIDE, before approval.
+    const events = makeEvents(
+      'OBSERVE', 'REASON', 'SKILL', 'PROPOSE', 'DECIDE', 'OBSERVE_OUTCOME', 'OBSERVE_OUTCOME', 'KPI',
+    );
+    const result = deriveRailState(events, [{ pending_id: 'p1' } as any]);
+    expect(result.currentStage).toBe('APPROVE');
+    expect(result.waitingForApproval).toBe(true);
+    expect(result.completedStages.has('DECIDE')).toBe(true);
+    expect(result.completedStages.has('OUTCOME')).toBe(false);
+  });
+
+  it('OUTCOME is current after the same run once nothing is pending', () => {
+    const events = makeEvents('OBSERVE', 'REASON', 'PROPOSE', 'DECIDE', 'OBSERVE_OUTCOME');
+    const result = deriveRailState(events, []);
+    expect(result.currentStage).toBe('OUTCOME');
+    expect(result.waitingForApproval).toBe(false);
+  });
+
+  it('stays at APPROVE after one of two actions executes while the other is pending', () => {
+    const events = makeEvents('OBSERVE', 'REASON', 'PROPOSE', 'DECIDE', 'OBSERVE_OUTCOME', 'EXECUTE');
+    const result = deriveRailState(events, [{ pending_id: 'p2' } as any]);
+    expect(result.currentStage).toBe('APPROVE');
+    expect(result.waitingForApproval).toBe(true);
+  });
+
+  it('moves past APPROVE once the last approval executes', () => {
+    const events = makeEvents('OBSERVE', 'REASON', 'PROPOSE', 'DECIDE', 'OBSERVE_OUTCOME', 'EXECUTE', 'EXECUTE');
+    const result = deriveRailState(events, []);
+    expect(result.currentStage).toBe('OUTCOME');
+    expect(result.waitingForApproval).toBe(false);
+  });
+
+  it('a new run with approvals left from an earlier run waits for DECIDE before APPROVE', () => {
+    const events = makeEvents('OBSERVE', 'REASON');
+    const result = deriveRailState(events, [{ pending_id: 'old' } as any]);
+    expect(result.currentStage).toBe('REASON');
+    expect(result.waitingForApproval).toBe(false);
+  });
+
+  it('opens APPROVE after a reload: empty SSE buffer but backend has pending approvals', () => {
+    const result = deriveRailState([], [{ pending_id: 'p1' } as any]);
+    expect(result.currentStage).toBe('APPROVE');
+    expect(result.waitingForApproval).toBe(true);
+    expect(Array.from(result.completedStages)).toEqual(['OBSERVE', 'REASON', 'PROPOSE', 'DECIDE']);
+  });
+
   it('new OBSERVE event resets current-run window — no historical leakage', () => {
     // First run: went all the way to EXECUTE
     // Then a new OBSERVE arrived (second run starting)
