@@ -23,7 +23,7 @@ echo "✅ Found Python $PYTHON_VERSION"
 
 # Check Node.js version
 if ! command -v node &> /dev/null; then
-    echo "❌ Node.js is not installed. Please install Node.js 20.0.0+ (or minimum 18.17.0+) first."
+    echo "❌ Node.js is not installed. Please install Node.js 20.19.0+ first."
     echo "   Recommended: Node.js 20.x LTS"
     exit 1
 fi
@@ -36,23 +36,13 @@ NODE_PATCH=$(echo "$NODE_VERSION" | cut -d'.' -f3)
 echo "✅ Found Node.js $NODE_VERSION"
 
 # Check if Node.js version meets requirements
-# Minimum: 18.17.0, Recommended: 20.0.0+
-if [ "$NODE_MAJOR" -lt 18 ]; then
-    echo "❌ Node.js version $NODE_VERSION is too old. Please install Node.js 18.17.0+ (recommended: 20.x LTS)"
+# Minimum: 20.19.0 (the frontend build require()s ES-module-only packages)
+if [ "$NODE_MAJOR" -lt 20 ] || { [ "$NODE_MAJOR" -eq 20 ] && [ "$NODE_MINOR" -lt 19 ]; }; then
+    echo "❌ Node.js version $NODE_VERSION is too old. Please install Node.js 20.19.0+"
+    echo "   Note: older versions fail the frontend build with ERR_REQUIRE_ESM"
     exit 1
-elif [ "$NODE_MAJOR" -eq 18 ]; then
-    if [ "$NODE_MINOR" -lt 17 ]; then
-        echo "❌ Node.js version $NODE_VERSION is too old. Please install Node.js 18.17.0+ (recommended: 20.x LTS)"
-        echo "   Note: Node.js 18.0.0 - 18.16.x will fail with 'Cannot find module node:path' error"
-        exit 1
-    elif [ "$NODE_MINOR" -eq 17 ] && [ "$NODE_PATCH" -lt 0 ]; then
-        echo "❌ Node.js version $NODE_VERSION is too old. Please install Node.js 18.17.0+ (recommended: 20.x LTS)"
-        exit 1
-    else
-        echo "⚠️  Node.js 18.17.0+ detected. Node.js 20.x LTS is recommended for best compatibility."
-    fi
-elif [ "$NODE_MAJOR" -ge 20 ]; then
-    echo "✅ Node.js version meets requirements (20.x LTS recommended)"
+else
+    echo "✅ Node.js version meets requirements (20.19.0+)"
 fi
 
 # Check npm version
