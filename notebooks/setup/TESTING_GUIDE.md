@@ -253,7 +253,7 @@ jupyter nbconvert --to python notebooks/setup/complete_setup_guide.ipynb --stdou
 
 1. **Missing Dependencies**
    - Test with Python < 3.11
-   - Test with Node.js < 18.17.0
+   - Test with Node.js < 20.19.0
    - Test with missing Docker
 
 2. **Existing Setup**
