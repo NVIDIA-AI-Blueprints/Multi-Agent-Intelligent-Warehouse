@@ -9,8 +9,6 @@ state it read shows it.  Missing evidence is INDETERMINATE.
 
 from __future__ import annotations
 
-import pytest
-
 from maiw_api.reconciliation import (
     EquipmentReconciliationStrategy,
     LaborReconciliationStrategy,
