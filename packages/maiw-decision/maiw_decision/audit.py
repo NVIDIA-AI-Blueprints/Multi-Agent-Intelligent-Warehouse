@@ -44,6 +44,8 @@ class DecisionAuditRecord(BaseModel):
         Number of constraint violations found.
     violation_rules:
         Machine-readable rule identifiers for violated rules.
+    not_checked_rules:
+        Rule identifiers that applied but could not be evaluated.
     engine_version:
         Engine version at time of evaluation.
     evaluated_at:
@@ -61,6 +63,7 @@ class DecisionAuditRecord(BaseModel):
     outcome: DecisionOutcome
     violation_count: int = 0
     violation_rules: list[str] = Field(default_factory=list)
+    not_checked_rules: list[str] = Field(default_factory=list)
     engine_version: str
     evaluated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     trace_id: str | None = None
@@ -87,6 +90,7 @@ class DecisionAuditRecord(BaseModel):
             outcome=result.outcome,
             violation_count=len(result.violations),
             violation_rules=[v.rule for v in result.violations],
+            not_checked_rules=[u.rule for u in result.not_checked],
             engine_version=result.engine_version,
             evaluated_at=result.evaluated_at,
             trace_id=trace_id,
@@ -105,6 +109,7 @@ class DecisionAuditRecord(BaseModel):
             "outcome": self.outcome.value,
             "violation_count": self.violation_count,
             "violation_rules": self.violation_rules,
+            "not_checked_rules": self.not_checked_rules,
             "engine_version": self.engine_version,
             "evaluated_at": self.evaluated_at.isoformat(),
             "trace_id": self.trace_id,

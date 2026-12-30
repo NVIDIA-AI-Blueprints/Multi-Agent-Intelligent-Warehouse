@@ -78,6 +78,15 @@ def _make_snapshot(
     return WarehouseStateSnapshot.seal(state)
 
 
+_FL_001 = EquipmentAssetSummary(
+    asset_id="FL-001",
+    equipment_type="forklift",
+    model="FL-3000",
+    zone="ZONE-A",
+    status="available",
+)
+
+
 def _make_proposal(
     *,
     action: str = "assign_equipment",
@@ -153,11 +162,13 @@ class TestReadOnlyBypass:
 class TestLowRisk:
     def test_low_risk_no_approval_approved(self):
         engine = DecisionEngine()
-        snap = _make_snapshot()
+        # Every rule that applies can run: an asset_id, found in fresh state.
+        # Without an asset_id see TestNotCheckedRules.
+        snap = _make_snapshot(with_equipment=True, assets=[_FL_001])
         proposal = _make_proposal(
             risk_level=RiskLevel.LOW,
             requires_approval=False,
-            parameters={},
+            parameters={"asset_id": "FL-001"},
         )
         req = _make_request(proposal, snap)
         result, audit = engine.evaluate(req)
@@ -259,6 +270,86 @@ class TestFreshnessChecks:
         engine = DecisionEngine()
         result, _ = engine.evaluate(req)
         # No asset_id → freshness not checked → falls through to approval rule
+        assert result.outcome == DecisionOutcome.REQUIRES_HUMAN_APPROVAL
+
+    def _snapshot_read_seconds_ago(self, seconds: int) -> WarehouseStateSnapshot:
+        """Equipment state that was fresh when read, *seconds* ago."""
+        freshness = StateFreshness.now(stale_after_ms=30_000).model_copy(
+            update={
+                "observed_at": datetime.now(timezone.utc) - timedelta(seconds=seconds)
+            }
+        )
+        assert freshness.stale is False and freshness.age_ms == 0
+        asset = EquipmentAssetSummary(
+            asset_id="FL-001",
+            equipment_type="forklift",
+            model="FL-3000",
+            zone="ZONE-A",
+            status="available",
+        )
+        equipment = EquipmentState(
+            warehouse_id="wh-1", assets=[asset], total_count=1, freshness=freshness
+        )
+        state = WarehouseState(
+            warehouse_id="wh-1",
+            observed_at=freshness.observed_at,
+            equipment=equipment,
+        )
+        return WarehouseStateSnapshot.seal(state)
+
+    def test_auto_approvable_write_with_aged_state_is_blocked(self):
+        # Read 60 s ago with a 30 s threshold: fresh at read time, stale now.
+        # Nobody reviews an auto-approved write, so the age is rechecked.
+        snap = self._snapshot_read_seconds_ago(60)
+        proposal = _make_proposal(
+            parameters={"asset_id": "FL-001"},
+            risk_level=RiskLevel.LOW,
+            requires_approval=False,
+        )
+        result, _ = DecisionEngine().evaluate(_make_request(proposal, snap))
+        assert result.outcome == DecisionOutcome.REQUIRES_FRESH_STATE
+        (violation,) = [
+            v for v in result.violations if v.rule == "state.equipment_stale"
+        ]
+        assert violation.details["age_ms"] >= 60_000
+        assert violation.details["observed_at_basis"] == "read"
+
+    def test_auto_approvable_write_with_recent_state_is_approved(self):
+        snap = self._snapshot_read_seconds_ago(5)
+        proposal = _make_proposal(
+            parameters={"asset_id": "FL-001"},
+            risk_level=RiskLevel.LOW,
+            requires_approval=False,
+        )
+        result, _ = DecisionEngine().evaluate(_make_request(proposal, snap))
+        assert result.outcome == DecisionOutcome.APPROVED
+
+    def test_write_that_needs_a_human_is_not_blocked_by_state_age(self):
+        # The approval path reads state again, so age since the first read
+        # does not block the approval request.
+        snap = self._snapshot_read_seconds_ago(60)
+        proposal = _make_proposal(
+            parameters={"asset_id": "FL-001"}, risk_level=RiskLevel.MEDIUM
+        )
+        result, _ = DecisionEngine().evaluate(_make_request(proposal, snap))
+        assert result.outcome == DecisionOutcome.REQUIRES_HUMAN_APPROVAL
+
+    def test_stored_stale_flag_still_blocks_a_write_that_needs_a_human(self):
+        snap = _make_snapshot(
+            with_equipment=True, assets=[_FL_001], equipment_stale=True
+        )
+        proposal = _make_proposal(
+            parameters={"asset_id": "FL-001"}, risk_level=RiskLevel.MEDIUM
+        )
+        result, _ = DecisionEngine().evaluate(_make_request(proposal, snap))
+        assert result.outcome == DecisionOutcome.REQUIRES_FRESH_STATE
+
+    def test_recently_read_state_passes_freshness(self):
+        snap = self._snapshot_read_seconds_ago(5)
+        proposal = _make_proposal(
+            parameters={"asset_id": "FL-001"}, risk_level=RiskLevel.MEDIUM
+        )
+        result, _ = DecisionEngine().evaluate(_make_request(proposal, snap))
         assert result.outcome == DecisionOutcome.REQUIRES_HUMAN_APPROVAL
 
 
@@ -419,6 +510,123 @@ class TestDecisionAuditRecordIsLogged:
         (line,) = _audit_lines(caplog)
         assert line["result_id"] == audit.result_id
         assert line["outcome"] == DecisionOutcome.APPROVED.value
+
+
+# ---------------------------------------------------------------------------
+# Rules that could not be checked are listed on the result
+# ---------------------------------------------------------------------------
+
+
+def _not_checked(result: DecisionResult) -> list[str]:
+    return [u.rule for u in result.not_checked]
+
+
+class TestNotCheckedRules:
+    def test_fully_checked_equipment_proposal_lists_nothing(self):
+        snap = _make_snapshot(with_equipment=True, assets=[_FL_001])
+        proposal = _make_proposal(
+            parameters={"asset_id": "FL-001"},
+            risk_level=RiskLevel.LOW,
+            requires_approval=False,
+        )
+        result, _ = DecisionEngine().evaluate(_make_request(proposal, snap))
+        assert result.outcome == DecisionOutcome.APPROVED
+        assert result.not_checked == []
+
+    def test_read_only_lists_that_no_rule_ran(self):
+        proposal = _make_proposal(
+            risk_level=RiskLevel.READ_ONLY, requires_approval=False
+        )
+        result, _ = DecisionEngine().evaluate(_make_request(proposal, _make_snapshot()))
+        assert result.outcome == DecisionOutcome.APPROVED
+        assert _not_checked(result) == ["decision.all_rules"]
+        assert "read_only" in result.not_checked[0].reason
+
+    def test_non_equipment_domain_lists_missing_state_rules(self):
+        proposal = _make_proposal(
+            action="warehouse.labor.allocate",
+            domain="labor",
+            risk_level=RiskLevel.MEDIUM,
+        )
+        result, _ = DecisionEngine().evaluate(_make_request(proposal, _make_snapshot()))
+        assert result.outcome == DecisionOutcome.REQUIRES_HUMAN_APPROVAL
+        assert _not_checked(result) == ["state.domain_rules"]
+
+    def test_equipment_without_asset_id_lists_freshness_and_existence(self):
+        proposal = _make_proposal(parameters={}, risk_level=RiskLevel.MEDIUM)
+        result, _ = DecisionEngine().evaluate(_make_request(proposal, _make_snapshot()))
+        # Outcome unchanged for a proposal that already needs a human.
+        assert result.outcome == DecisionOutcome.REQUIRES_HUMAN_APPROVAL
+        assert _not_checked(result) == [
+            "state.equipment_freshness",
+            "equipment.asset_exists",
+        ]
+
+    def test_low_risk_without_asset_id_is_not_auto_approved(self):
+        proposal = _make_proposal(
+            parameters={}, risk_level=RiskLevel.LOW, requires_approval=False
+        )
+        result, _ = DecisionEngine().evaluate(_make_request(proposal, _make_snapshot()))
+        assert result.outcome == DecisionOutcome.REQUIRES_HUMAN_APPROVAL
+        (violation,) = result.violations
+        assert violation.rule == "approval.required_unchecked"
+        assert violation.details["not_checked"] == [
+            "state.equipment_freshness",
+            "equipment.asset_exists",
+        ]
+
+    def test_maintenance_without_clock_lists_the_slot_check(self):
+        proposal = _make_proposal(
+            action="warehouse.equipment.schedule_maintenance",
+            parameters={"asset_id": "FL-001", "scheduled_for": "2020-01-01T00:00"},
+            risk_level=RiskLevel.LOW,
+            requires_approval=False,
+        )
+        snap = _make_snapshot(with_equipment=True, assets=[_FL_001])
+
+        result, _ = DecisionEngine().evaluate(_make_request(proposal, snap))
+        assert _not_checked(result) == ["maintenance.scheduled_for"]
+        assert result.outcome == DecisionOutcome.REQUIRES_HUMAN_APPROVAL
+
+        clock = lambda: datetime(2026, 1, 1, tzinfo=timezone.utc)  # noqa: E731
+        result, _ = DecisionEngine(clock=clock).evaluate(_make_request(proposal, snap))
+        assert result.not_checked == []
+        assert result.outcome == DecisionOutcome.REJECTED
+
+    def test_approval_covers_rules_that_could_not_be_checked(self):
+        from maiw_decision.approval import InMemoryApprovalStore
+
+        engine = DecisionEngine()
+        snap = _make_snapshot()
+        proposal = _make_proposal(
+            parameters={}, risk_level=RiskLevel.LOW, requires_approval=False
+        )
+        first, _ = engine.evaluate(_make_request(proposal, snap))
+        store = InMemoryApprovalStore()
+        record = store.create(
+            proposal_id=proposal.proposal_id, decision_id=first.result_id
+        )
+        approval = store.approve(record.approval_id, approved_by="supervisor")
+
+        result, _ = engine.authorize_with_approval(
+            _make_request(proposal, snap),
+            approval,
+            expected_decision_id=first.result_id,
+        )
+        assert result.outcome == DecisionOutcome.APPROVED
+        assert _not_checked(result) == _not_checked(first)
+
+    def test_not_checked_rules_are_logged(self, caplog):
+        caplog.set_level(logging.INFO, logger="maiw_decision.audit")
+        proposal = _make_proposal(
+            action="warehouse.labor.allocate",
+            domain="labor",
+            risk_level=RiskLevel.MEDIUM,
+        )
+        _, audit = DecisionEngine().evaluate(_make_request(proposal, _make_snapshot()))
+        (line,) = _audit_lines(caplog)
+        assert audit.not_checked_rules == ["state.domain_rules"]
+        assert line["not_checked_rules"] == ["state.domain_rules"]
 
 
 # ---------------------------------------------------------------------------
