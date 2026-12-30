@@ -3,13 +3,17 @@
 """
 v2.1.0 — hosted Nemotron 3 Super retired (2026-10-19, HTTP 404).
 
-Default routing with Super and Nano disabled and Ultra enabled, at the
+Routing with Super and Nano disabled and Ultra enabled — the v2.1.0 default,
+and still what an operator gets with ``NEMOTRON_SUPER_ENABLED=false`` — at the
 ModelGateway level with a recording fake provider:
 
   LOW               → Lightning
   MEDIUM            → Lightning (Nano and Super disabled)
   HIGH / CRITICAL   → Ultra, never below a high-capability role
   self-hosted Super → the pre-retirement routing is unchanged
+
+Since 2026-12-29 Super is enabled by default and bound to the hosted Nemotron
+3.5 Super; that default routing is covered by tests/api/test_hosted_super_35.py.
 """
 
 from __future__ import annotations
@@ -56,8 +60,9 @@ class RecordingProvider:
 def _gateway(
     env: dict[str, str], provider: RecordingProvider
 ) -> tuple[ModelGateway, ModelRegistry]:
-    """Gateway over the shipped defaults (no NEMOTRON_* in the environment) + env."""
+    """Gateway over the shipped defaults with Super disabled (v2.1.0) + env."""
     clean = {k: v for k, v in os.environ.items() if not k.startswith("NEMOTRON_")}
+    clean["NEMOTRON_SUPER_ENABLED"] = "false"
     clean.update(env)
     with patch.dict(os.environ, clean, clear=True):
         registry = ModelRegistry()
@@ -158,7 +163,9 @@ async def test_high_capability_requests_never_downgrade_to_lightning(reasoning, 
 )
 async def test_super_enabled_serves_high_medium_and_critical(reasoning, risk):
     provider = RecordingProvider()
-    gw, _ = _gateway({"NEMOTRON_SUPER_ENABLED": "true"}, provider)
+    gw, _ = _gateway(
+        {"NEMOTRON_SUPER_ENABLED": "true", "NEMOTRON_SUPER_MODEL": SUPER}, provider
+    )
     resp = await gw.generate(_req(reasoning, risk))
     assert provider.calls == [SUPER]
     assert resp.route_decision.selected_role == "super"

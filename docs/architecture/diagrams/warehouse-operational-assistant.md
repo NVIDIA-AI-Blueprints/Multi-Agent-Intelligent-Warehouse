@@ -772,7 +772,7 @@ Key implementation files for major components:
 | Layer | Technology | Version | Status | Purpose |
 |-------|------------|---------|--------|---------|
 | **Frontend** | React | 19.2.3 | Complete | Web UI with Material-UI |
-| **Frontend** | Node.js | 20.0+ (18.17+ min) | Complete | Runtime environment (LTS recommended) |
+| **Frontend** | Node.js | 22 (20.19+ min) | Complete | Runtime environment (LTS recommended) |
 | **Frontend** | CRACO | 7.1+ | Complete | Webpack configuration override |
 | **Frontend** | React Native | - | Pending | Mobile app for field operations |
 | **API Gateway** | FastAPI | >=0.120.0 | Complete | REST API with OpenAPI/Swagger |
