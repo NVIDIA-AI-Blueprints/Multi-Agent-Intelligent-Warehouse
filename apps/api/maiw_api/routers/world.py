@@ -245,18 +245,28 @@ def _graph_summary(runtime: MAIWRuntime) -> dict[str, Any]:
 
 
 def _split_summary(summary: dict) -> tuple[dict[str, int], dict[str, int], int]:
-    """Split graph.summary() into entity_counts, relationship_counts, event_count."""
+    """Split graph.summary() into entity_counts, relationship_counts, event_count.
+
+    WorldGraph.summary() returns ``entity_<type>`` and ``edge_<RELATIONSHIP>``
+    counts (every enum member, zeros included) plus the totals
+    ``entity_count``, ``edge_count`` and ``event_count``. Types are returned
+    without their prefix, types with no members are dropped, and the totals
+    are left out so they are not counted twice.
+    """
     entity_counts: dict[str, int] = {}
     relationship_counts: dict[str, int] = {}
     event_count = 0
     for key, val in summary.items():
         if key == "event_count":
             event_count = int(val)
-        elif key.isupper() and "_" in key:
-            # Relationship types are UPPER_SNAKE (e.g. CONTAINS, ASSIGNED_TO)
-            relationship_counts[key] = int(val)
-        else:
-            entity_counts[key] = int(val)
+        elif key in ("entity_count", "edge_count"):
+            continue
+        elif key.startswith("entity_"):
+            if int(val):
+                entity_counts[key[len("entity_") :]] = int(val)
+        elif key.startswith("edge_"):
+            if int(val):
+                relationship_counts[key[len("edge_") :]] = int(val)
     return entity_counts, relationship_counts, event_count
 
 

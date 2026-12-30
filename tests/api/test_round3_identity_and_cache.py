@@ -51,9 +51,11 @@ def token(monkeypatch, tmp_path, fake):
     for key in _ROLE_ENVS:
         monkeypatch.delenv(key, raising=False)
     tok = canonical_env(monkeypatch, tmp_path, fake)
-    # Super is off by default since its hosted retirement (v2.1.0); these
-    # identity/cache cases bind it as a self-hosted Super operator would.
+    # These identity/cache cases bind Super to the self-hosted Nemotron 3
+    # Super, as its operator would (the default is the hosted Nemotron 3.5
+    # Super, whose identity cases are in test_hosted_super_35.py).
     monkeypatch.setenv("NEMOTRON_SUPER_ENABLED", "true")
+    monkeypatch.setenv("NEMOTRON_SUPER_MODEL", SUPER)
     yield tok
     from maiw_models import reset_model_gateway
 

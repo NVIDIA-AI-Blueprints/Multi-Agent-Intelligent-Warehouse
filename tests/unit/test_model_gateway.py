@@ -851,13 +851,14 @@ class TestModelCapabilityFields:
 
     # ── Enabled defaults ───────────────────────────────────────────────────────
 
-    def test_lightning_enabled_nano_and_super_disabled_by_default(self):
-        """Lightning is enabled by default; Nano and Super are DISABLED.
+    def test_lightning_and_super_enabled_nano_disabled_by_default(self):
+        """Lightning and Super are enabled by default; Nano is DISABLED.
 
         v2.0.1 round 2 (§13): the hosted endpoint retired
-        nvidia/nemotron-3-nano-30b-a3b (HTTP 410).  v2.1.0: it retired
-        nvidia/nemotron-3-super-120b-a12b on 2026-10-19 (HTTP 404).  A
-        default-on retired role is a known-dead default.
+        nvidia/nemotron-3-nano-30b-a3b (HTTP 410).  A default-on retired role
+        is a known-dead default.  Super was disabled from v2.1.0 (hosted
+        Nemotron 3 Super retired 2026-10-19) until 2026-12-29, when it was
+        re-enabled on the hosted Nemotron 3.5 Super.
         """
         env = {
             "NEMOTRON_LIGHTNING_MODEL": "nvidia/nemotron-3.5-lightning-30b-a3b",
@@ -888,7 +889,7 @@ class TestModelCapabilityFields:
         enabled = {c.role for c in registry.all_enabled()}
         assert "lightning" in enabled, "Lightning must be enabled by default"
         assert "nano" not in enabled, "Nano must be disabled by default"
-        assert "super" not in enabled, "Super must be disabled by default"
+        assert "super" in enabled, "Super must be enabled by default"
 
     def test_ultra_enabled_by_default(self):
         """v2.1.0: Ultra is the default high-capability role (hosted Super retired)."""
@@ -1028,10 +1029,11 @@ class TestDefaultModelIds:
         cap = registry.get_by_role("nano")
         assert cap.model_id == "nvidia/nemotron-3-nano-30b-a3b"
 
-    def test_default_super_model_is_nemotron3(self):
+    def test_default_super_model_is_hosted_nemotron35_super(self):
         registry = self._real_default_registry()
         cap = registry.get_by_role("super")
-        assert cap.model_id == "nvidia/nemotron-3-super-120b-a12b"
+        assert cap.model_id == "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        assert cap.generation == "nemotron-3.5"
 
     def test_default_ultra_model_is_nemotron3(self):
         registry = self._real_default_registry()

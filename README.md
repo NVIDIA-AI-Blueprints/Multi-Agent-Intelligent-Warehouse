@@ -88,7 +88,7 @@ cd src/ui/web && npm install && npm start
 2. In **OBSERVE**, click **Run MAIW Analysis**. OperationsCoordinationAgent follows its SOP, and the stage rail moves through **REASON** (evidence, interpretation, skills, recommended response), **PROPOSE** and **DECIDE** (the DecisionEngine's constraint checks).
 3. In **APPROVE**, approve the pending action. **EXECUTE** performs the governed write, and **OUTCOME** compares the KPIs before and after.
 4. Open **COPILOT** (top right; enabled once a scenario is running) and ask:
-   - "What is the current wave risk?" (ASK)
+   - "What is the risk on Wave 17?" (ASK; naming an entity captures the OperationalContextSnapshot shown in WORLD → CONTEXT)
    - "What should I do about the labor shortage?" (ANALYZE)
    - "Did it work?" (OBSERVE_OUTCOME)
 5. Open **WORLD**: the DataPack (**BASE**), the scenario and live layers (**SCENARIO**, **LIVE**), the Operational Graph (**GRAPH**; search for "Wave 17"), and the OperationalContextSnapshot each decision used (**CONTEXT**).
@@ -99,7 +99,7 @@ cd src/ui/web && npm install && npm start
 | Symptom | Cause and fix |
 |---------|---------------|
 | "Could not start scenario" or other actions fail with `403 CROSS_ORIGIN_REQUEST_FORBIDDEN` | The UI is open on an origin the API does not accept. By default only `localhost` and `127.0.0.1` on ports 3000 and 3001 may change state. Use one of those, or add the origin to `CORS_ORIGINS` for the API, for example `CORS_ORIGINS=http://localhost:<port>`. |
-| "Analysis failed: MODEL UNAVAILABLE" | The API has no usable `NVIDIA_API_KEY`: it is not set in the API's environment, is invalid, or has no access to the model the request is routed to (Ultra for the analysis). The API log shows the failed model call. |
+| "Analysis failed: MODEL UNAVAILABLE" | The API has no usable `NVIDIA_API_KEY`: it is not set in the API's environment, is invalid, or has no access to the model the request is routed to (for the analysis, the hosted Nemotron 3.5 Super, with Ultra as fallback). The API log shows the failed model call. |
 | `/api/v1/ready` returns 503 | The API is not running the demo profile, usually because `.env` came from `.env.example`. Use a `.env` with only the key (step 3), or start with `./scripts/start_demo_mode.sh`. |
 | Equipment, Operations and Safety pages, or their `/api/v1` routes, return 500 | These legacy pages read PostgreSQL, which Demo Mode does not run. They need the full stack ([DEPLOYMENT.md](DEPLOYMENT.md)). |
 
@@ -421,9 +421,10 @@ MAIW v2 permits **only Nemotron 3 and Nemotron 3.5** for production and qualific
 
 | Role | Model ID | Generation | Status |
 |------|----------|------------|--------|
-| `lightning` | `nvidia/nemotron-3.5-lightning-30b-a3b` | `nemotron-3.5` | Approved, **enabled** — LOW and MEDIUM reasoning |
-| `ultra` | `nvidia/nemotron-3-ultra-550b-a55b` | `nemotron-3` | Approved, **enabled** — HIGH reasoning and CRITICAL risk |
-| `super` | `nvidia/nemotron-3-super-120b-a12b` | `nemotron-3` | Approved, disabled (hosted endpoint retired 2026-10-19; self-hosted NIM only) |
+| `lightning` | `nvidia/nemotron-3.5-lightning-30b-a3b` | `nemotron-3.5` | Approved, **enabled** — LOW reasoning |
+| `super` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | `nemotron-3.5` | Approved, **enabled** (default since 2026-12-29) — HIGH and MEDIUM reasoning, CRITICAL risk |
+| `super` | `nvidia/nemotron-3-super-120b-a12b` | `nemotron-3` | Approved for a self-hosted NIM (`NEMOTRON_SUPER_MODEL`); hosted endpoint retired 2026-10-19 |
+| `ultra` | `nvidia/nemotron-3-ultra-550b-a55b` | `nemotron-3` | Approved, **enabled** — fallback for Super; judge/teacher tasks. The hosted endpoint has answered HTTP 404 since 2026-12-29 |
 | `nano` | `nvidia/nemotron-3-nano-30b-a3b` | `nemotron-3` | Approved, disabled (hosted endpoint retired 2026-09-01; self-hosted NIM only) |
 | `nano-omni` | — | `nemotron-3` | No approved deployment; vision requests fail closed |
 
@@ -624,9 +625,9 @@ This notebook walks through the full 17-step journey — from environment valida
 |----------|---------|-------------|
 | `LLM_NIM_URL` | `https://integrate.api.nvidia.com/v1` | NIM inference endpoint |
 | `LLM_MODEL` | `nvidia/nemotron-3.5-lightning-30b-a3b` | Default model ID for callers that bypass ModelGateway |
-| `NEMOTRON_LIGHTNING_ENABLED` | `true` | Lightning role (LOW and MEDIUM reasoning) |
-| `NEMOTRON_ULTRA_ENABLED` | `true` | Ultra role (HIGH reasoning, CRITICAL risk) |
-| `NEMOTRON_SUPER_ENABLED` | `false` | Super role; enable only for a self-hosted Super NIM (hosted endpoint retired) |
+| `NEMOTRON_LIGHTNING_ENABLED` | `true` | Lightning role (LOW reasoning) |
+| `NEMOTRON_SUPER_ENABLED` | `true` | Super role (HIGH and MEDIUM reasoning, CRITICAL risk); hosted Nemotron 3.5 Super by default |
+| `NEMOTRON_ULTRA_ENABLED` | `true` | Ultra role (fallback for Super; judge/teacher tasks) |
 | `NEMOTRON_NANO_ENABLED` | `false` | Nano role; enable only for a self-hosted Nano NIM (hosted endpoint retired) |
 | `NEMOTRON_<ROLE>_MODEL` | approved ID per role | May only name that role's approved model ID; anything else fails closed |
 
