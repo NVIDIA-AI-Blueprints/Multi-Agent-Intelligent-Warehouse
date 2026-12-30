@@ -189,9 +189,9 @@ failures.
 
 ### Common Prerequisites
 - Python 3.11+ (for local development)
-- **Node.js 20.0.0+** (LTS recommended) and npm (for frontend)
-  - **Minimum**: Node.js 18.17.0+ (required for `node:path` protocol support)
-  - **Recommended**: Node.js 20.x LTS for best compatibility
+- **Node.js 20.19.0+** and npm (for frontend)
+  - **Minimum**: Node.js 20.19.0 (the build loads ES-module-only packages with `require()`)
+  - **Recommended**: Node.js 22, the version CI and the frontend image use
 
 ### GPU Acceleration Prerequisites (Optional but Recommended)
 For **10-100x faster forecasting** with NVIDIA RAPIDS cuML:
@@ -203,7 +203,7 @@ For **10-100x faster forecasting** with NVIDIA RAPIDS cuML:
 - **CUDA Toolkit 12.0+** (if not using Docker)
 
 **Note**: GPU acceleration is **optional**. The system works perfectly on CPU-only systems with automatic fallback.
-  - **Note**: Node.js 18.0.0 - 18.16.x will fail with `Cannot find module 'node:path'` error during frontend build
+  - **Note**: Node.js 18 and Node.js 20 before 20.19 fail the frontend build with `ERR_REQUIRE_ESM`
 - Git
 - PostgreSQL client (`psql`) - Required for running database migrations
   - **Ubuntu/Debian**: `sudo apt-get install postgresql-client`
@@ -364,10 +364,10 @@ Deploy NIMs on your own infrastructure for data privacy, cost control, and custo
    # Self-hosted LLM NIM
    # Security: Use HTTPS for production deployments. HTTP is only acceptable for localhost/development.
    # MAIW_NIM_BASE_URL overrides LLM_NIM_URL for ModelGateway inference. The NIM must serve
-   # the approved model ID of every enabled role; Super is disabled by default, so enable it
-   # only when this NIM serves nvidia/nemotron-3-super-120b-a12b.
+   # the approved model ID of every enabled role; the default Super model is the hosted
+   # Nemotron 3.5 Super, so select the self-hosted Nemotron 3 Super ID explicitly.
    MAIW_NIM_BASE_URL=https://your-nim-host:8000/v1  # Use https:// for production
-   NEMOTRON_SUPER_ENABLED=true  # self-hosted Super only
+   NEMOTRON_SUPER_MODEL=nvidia/nemotron-3-super-120b-a12b  # self-hosted Super
    # MAIW_NIM_API_KEY=...       # overrides NVIDIA_API_KEY for this LLM endpoint, if it needs auth
    
    # Self-hosted Embedding NIM
@@ -721,13 +721,14 @@ PGPASSWORD=${POSTGRES_PASSWORD:-changeme} psql -h localhost -p 5435 -U warehouse
 **Symptom:**
 ```
 Error: Cannot find module 'node:path'
+Error [ERR_REQUIRE_ESM]: require() of ES Module .../node_modules/domutils/...
 Failed to compile.
 [eslint] Cannot read config file
 ```
 
 **Cause:**
-- Node.js version is too old (below 18.17.0)
-- The `node:path` protocol requires Node.js 18.17.0+ or 20.0.0+
+- Node.js version is too old (below 20.19.0)
+- The build tools load ES-module-only packages (such as `domutils` and `css-what`) with `require()`, which needs Node.js 20.19.0+
 
 **Solution:**
 1. Check your Node.js version:
@@ -735,18 +736,18 @@ Failed to compile.
    node --version
    ```
 
-2. If version is below 18.17.0, upgrade Node.js:
+2. If version is below 20.19.0, upgrade Node.js:
    ```bash
    # Using nvm (recommended)
-   nvm install 20
-   nvm use 20
+   nvm install 22
+   nvm use 22
    
    # Or download from https://nodejs.org/
    ```
 
 3. Verify the version:
    ```bash
-   node --version  # Should show v20.x.x or v18.17.0+
+   node --version  # Should show v20.19.0 or later (v22 recommended)
    ```
 
 4. Clear node_modules and reinstall:
