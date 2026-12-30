@@ -511,11 +511,10 @@ def _response_with_finish_reason(finish_reason: str):
 
 def test_chat_adapter_generate_keeps_finish_reason():
     """finish_reason from the gateway reaches AIMessage.response_metadata (sync)."""
-    try:
-        from langchain_core.messages import HumanMessage
-        from maiw_agents.runtime.model_adapter import MAIWModelGatewayChat
-    except ImportError as exc:
-        pytest.skip(f"optional deps not installed: {exc}")
+    HumanMessage = pytest.importorskip("langchain_core.messages").HumanMessage
+    MAIWModelGatewayChat = pytest.importorskip(
+        "maiw_agents.runtime.model_adapter"
+    ).MAIWModelGatewayChat
 
     gw = _RecordingGateway(_response_with_finish_reason("length"))
     model = MAIWModelGatewayChat(model_gateway=gw)
@@ -528,11 +527,10 @@ def test_chat_adapter_generate_keeps_finish_reason():
 @pytest.mark.asyncio
 async def test_chat_adapter_agenerate_keeps_finish_reason():
     """finish_reason from the gateway reaches AIMessage.response_metadata (async)."""
-    try:
-        from langchain_core.messages import HumanMessage
-        from maiw_agents.runtime.model_adapter import MAIWModelGatewayChat
-    except ImportError as exc:
-        pytest.skip(f"optional deps not installed: {exc}")
+    HumanMessage = pytest.importorskip("langchain_core.messages").HumanMessage
+    MAIWModelGatewayChat = pytest.importorskip(
+        "maiw_agents.runtime.model_adapter"
+    ).MAIWModelGatewayChat
 
     gw = _RecordingGateway(_response_with_finish_reason("content_filter"))
     model = MAIWModelGatewayChat(model_gateway=gw)
