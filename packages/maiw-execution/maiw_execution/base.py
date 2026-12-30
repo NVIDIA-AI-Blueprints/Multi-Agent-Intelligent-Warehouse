@@ -26,6 +26,9 @@ Guard lifecycle (enforced in execute() before any write):
     3. Action allowlist       — proposal.action in _ALLOWED_ACTIONS frozenset
     4. Staleness check        — decision age <= max_decision_age_seconds
     5. Additional guards hook — subclass override (_check_additional_guards)
+                                 A guard that cannot be evaluated because a
+                                 WriteNotDispatched is raised refuses the write
+                                 with FAILED / NOT_DISPATCHED (nothing is sent).
 
 Execution outcomes (Phase 10E)
 ------------------------------
@@ -128,7 +131,7 @@ from maiw_mcp.write_disposition import (
 
 from .outcome import AmbiguousWriteError, ExecutionOutcome
 from .reconciliation import ExecutionIntent
-from .registry import ExecutionRecord, ExecutionRegistry
+from .registry import ExecutionRecord, ExecutionRegistry, parameters_fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -225,6 +228,19 @@ DISPATCH_UNREADABLE_RESPONSE = "dispatched_unreadable_response"
 DISPATCH_MUTATION_KNOWN = "dispatched_mutation_known"
 DISPATCH_RESPONSE_RECEIVED = "dispatched_response_received"
 DISPATCH_UNKNOWN = "unknown"
+
+
+def _key_reused_with_other_parameters(
+    existing: ExecutionRecord, proposal: ActionProposal, parameters_hash: str
+) -> bool:
+    """True when ``existing`` holds this key and capability with other parameters."""
+    return (
+        proposal.idempotency_key is not None
+        and existing.idempotency_key == proposal.idempotency_key
+        and existing.capability == proposal.action
+        and existing.parameters_hash is not None
+        and existing.parameters_hash != parameters_hash
+    )
 
 
 def _dispatch_status(exc: BaseException) -> str:
@@ -492,7 +508,47 @@ class BaseActionExecutor:
             )
 
         # Guard 5: Domain-specific additional guards (state-drift, etc.)
-        await self._check_additional_guards(proposal)
+        try:
+            await self._check_additional_guards(proposal)
+        except WriteNotDispatched as exc:
+            # A retry of a key that already ran is answered from the registry
+            # (read only, nothing is sent), as it would be if the guard had
+            # passed. A new write is refused below.
+            if self._registry is not None and proposal.idempotency_key is not None:
+                prior = self._registry.get_by_idempotency_key(
+                    proposal.idempotency_key, proposal.action
+                )
+                if prior is not None:
+                    return self._idempotent_result(
+                        prior, proposal, decision, str(uuid.uuid4()), trace_id
+                    )
+            # The guard could not be evaluated, so nothing was sent: a typed
+            # FAILED (NOT_DISPATCHED) result, same as an unbuildable request.
+            outcome, error_code, mutation = classify_write_failure(exc)
+            now = datetime.now(timezone.utc)
+            logger.error(
+                "%s: FAILED execution action=%s proposal_id=%s (%s): %s",
+                type(self).__name__,
+                proposal.action,
+                proposal.proposal_id,
+                error_code,
+                exc,
+            )
+            return ActionExecutionResult(
+                execution_id=str(uuid.uuid4()),
+                outcome=outcome,
+                action=proposal.action,
+                proposal_id=proposal.proposal_id,
+                decision_id=decision.result_id,
+                started_at=now,
+                completed_at=now,
+                executed_at=now,
+                error_code=error_code,
+                error_message=str(exc),
+                trace_id=trace_id,
+                physical_mutation_occurred=mutation,
+                dispatch_status=_dispatch_status(exc),
+            )
 
         # Guard 6: Deadline — must check immediately before write; no mutation on expiry
         if deadline is not None and deadline.expired:
@@ -509,13 +565,21 @@ class BaseActionExecutor:
 
         # Idempotency check — single-process guard
         if self._registry is not None:
+            parameters_hash = parameters_fingerprint(proposal.parameters)
             existing = self._registry.begin(
                 execution_id,
                 proposal.idempotency_key,
                 proposal.action,
                 proposal.proposal_id,
                 intent=intent,
+                parameters_hash=parameters_hash,
             )
+            if existing is not None and _key_reused_with_other_parameters(
+                existing, proposal, parameters_hash
+            ):
+                return self._idempotency_mismatch_result(
+                    existing, proposal, decision, execution_id, trace_id
+                )
             if existing is not None:
                 return self._idempotent_result(
                     existing, proposal, decision, execution_id, trace_id
@@ -697,6 +761,40 @@ class BaseActionExecutor:
             self._registry.complete(execution_id, outcome, result)
 
         return result
+
+    def _idempotency_mismatch_result(
+        self,
+        existing: "ExecutionRecord",
+        proposal: ActionProposal,
+        decision: DecisionResult,
+        current_execution_id: str,
+        trace_id: str | None,
+    ) -> ActionExecutionResult:
+        """Refuse a reused idempotency key whose parameters differ; nothing is written."""
+        logger.warning(
+            "%s: idempotency_key=%r for %s was first used with different "
+            "parameters (prior execution_id=%s); refusing, nothing written",
+            type(self).__name__,
+            proposal.idempotency_key,
+            proposal.action,
+            existing.execution_id,
+        )
+        return ActionExecutionResult(
+            execution_id=current_execution_id,
+            outcome=ExecutionOutcome.FAILED,
+            action=proposal.action,
+            proposal_id=proposal.proposal_id,
+            decision_id=decision.result_id,
+            error_code="IDEMPOTENCY_KEY_PARAMETER_MISMATCH",
+            error_message=(
+                "This idempotency key was already used with different "
+                "parameters; use a new key for a different request"
+            ),
+            backend_response={"original_execution_id": existing.execution_id},
+            trace_id=trace_id,
+            physical_mutation_occurred=False,
+            dispatch_status=DISPATCH_NOT_DISPATCHED,
+        )
 
     def _idempotent_result(
         self,
