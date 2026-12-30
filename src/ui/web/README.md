@@ -32,7 +32,7 @@ A modern React-based web interface for the Multi-Agent-Intelligent-Warehouse, bu
 
 ### Prerequisites
 
-- Node.js 20 (`.nvmrc`; minimum 18.17.0) and npm >= 9
+- Node.js 20 (`.nvmrc`; minimum 20.19.0) and npm >= 9
 - Backend API running on port 8001
 
 ### Installation

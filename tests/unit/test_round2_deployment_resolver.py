@@ -55,9 +55,11 @@ class RecordingProvider:
 
 def _gateway(env: dict[str, str], provider: RecordingProvider) -> ModelGateway:
     clean = {k: v for k, v in os.environ.items() if not k.startswith("NEMOTRON_")}
-    # These cases exercise the Super binding, which is off by default since
-    # the hosted retirement (v2.1.0); enable it as a self-hosted operator would.
+    # These cases exercise the Super binding to the self-hosted Nemotron 3
+    # Super, as its operator would set it (the default is the hosted Nemotron
+    # 3.5 Super; see tests/api/test_hosted_super_35.py).
     clean["NEMOTRON_SUPER_ENABLED"] = "true"
+    clean["NEMOTRON_SUPER_MODEL"] = "nvidia/nemotron-3-super-120b-a12b"
     clean.update(env)
     with patch.dict(os.environ, clean, clear=True):
         registry = ModelRegistry()

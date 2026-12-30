@@ -131,16 +131,12 @@ class TestWorldSummary:
     """W4 + W5 + W7: counts from graph, no full payload, degraded when unavailable."""
 
     def _make_graph(self, summary_dict):
+        # Same key format as WorldGraph.summary(): entity_<type>,
+        # edge_<RELATIONSHIP>, plus entity_count / edge_count / event_count.
         g = MagicMock()
         g.summary.return_value = summary_dict
-        g.entity_count = sum(
-            v
-            for k, v in summary_dict.items()
-            if k != "event_count" and "_" not in k.upper() or k.islower()
-        )
-        g.edge_count = sum(
-            v for k, v in summary_dict.items() if k.isupper() and "_" in k
-        )
+        g.entity_count = summary_dict.get("entity_count", 0)
+        g.edge_count = summary_dict.get("edge_count", 0)
         g.event_count = summary_dict.get("event_count", 0)
         return g
 
@@ -155,30 +151,65 @@ class TestWorldSummary:
         from maiw_api.routers.world import get_world_summary
         import asyncio
 
-        summary = {"Warehouse": 1, "Zone": 6, "CONTAINS": 6, "event_count": 5}
+        summary = {
+            "entity_warehouse": 1,
+            "entity_zone": 6,
+            "entity_carrier": 0,
+            "edge_CONTAINS": 6,
+            "entity_count": 7,
+            "edge_count": 6,
+            "event_count": 5,
+        }
         graph = self._make_graph(summary)
         runtime = self._make_runtime(graph=graph)
         result = asyncio.run(get_world_summary(runtime=runtime))
         assert result.graph.available is True
-        assert result.graph.entity_counts.get("Warehouse") == 1
-        assert result.graph.entity_counts.get("Zone") == 6
+        assert result.graph.entity_counts == {"warehouse": 1, "zone": 6}
+        assert result.graph.relationship_counts == {"CONTAINS": 6}
+        assert result.graph.total_entities == 7
+        assert result.graph.total_relationships == 6
 
     def test_summary_relationship_counts_present(self):
         from maiw_api.routers.world import get_world_summary
         import asyncio
 
         summary = {
-            "Warehouse": 1,
-            "CONTAINS": 246,
-            "ASSIGNED_TO": 120,
+            "entity_warehouse": 1,
+            "edge_CONTAINS": 246,
+            "edge_ASSIGNED_TO": 120,
+            "edge_EMPLOYS": 0,
+            "entity_count": 1,
+            "edge_count": 366,
             "event_count": 0,
         }
         graph = self._make_graph(summary)
         runtime = self._make_runtime(graph=graph)
         result = asyncio.run(get_world_summary(runtime=runtime))
-        assert (
-            "CONTAINS" in result.graph.relationship_counts
-            or result.graph.total_relationships >= 0
+        assert result.graph.relationship_counts == {
+            "CONTAINS": 246,
+            "ASSIGNED_TO": 120,
+        }
+        assert result.graph.total_relationships == 366
+        # Edge and total keys never leak into the entity counts.
+        assert result.graph.entity_counts == {"warehouse": 1}
+        assert result.graph.total_entities == 1
+
+    def test_summary_counts_match_a_real_world_graph(self):
+        """The router reads the real WorldGraph.summary() key format (#95 regression)."""
+        from maiw_api.routers.world import get_world_summary
+        from maiw_world.config import WarehouseWorldConfig
+        from maiw_world.generator import WarehouseWorldGenerator
+        import asyncio
+
+        graph = WarehouseWorldGenerator(WarehouseWorldConfig.small()).generate().graph
+        runtime = self._make_runtime(graph=graph)
+        result = asyncio.run(get_world_summary(runtime=runtime))
+        assert result.graph.total_entities == graph.entity_count
+        assert result.graph.total_relationships == graph.edge_count
+        assert sum(result.graph.entity_counts.values()) == graph.entity_count
+        assert sum(result.graph.relationship_counts.values()) == graph.edge_count
+        assert not any(
+            k.startswith(("entity_", "edge_")) for k in result.graph.entity_counts
         )
 
     def test_summary_response_has_no_entity_list(self):

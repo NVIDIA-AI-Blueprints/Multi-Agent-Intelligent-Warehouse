@@ -182,7 +182,9 @@ def _nano_model_id() -> str:
 
 
 def _super_model_id() -> str:
-    return os.environ.get("NEMOTRON_SUPER_MODEL", "nvidia/nemotron-3-super-120b-a12b")
+    return os.environ.get(
+        "NEMOTRON_SUPER_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    )
 
 
 def _low_risk_request() -> ModelRequest:

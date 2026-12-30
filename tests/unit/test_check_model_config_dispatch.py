@@ -13,6 +13,10 @@ persists, reported WARN "could not verify" without failing the check -- it
 used to print "FAIL provider does not serve ... disable the role" and fail
 preflight.  A key refusal (401/403) and no answer at all get their own FAIL
 wording.
+
+2026-12-29: Super is enabled by default on the hosted Nemotron 3.5 Super,
+which answers as ``private/nvidia/nemotron-3.5-super-120b-a12b``.  The probe
+accepts exactly the identities the approved table lists, like the gateway.
 """
 
 from __future__ import annotations
@@ -30,8 +34,12 @@ SCRIPT = (
     Path(__file__).resolve().parents[2] / "scripts" / "lib" / "check_model_config.py"
 )
 SUPER = "nvidia/nemotron-3-super-120b-a12b"
+SUPER_35 = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+SUPER_35_REPORTED = "private/nvidia/nemotron-3.5-super-120b-a12b"
 ULTRA = "nvidia/nemotron-3-ultra-550b-a55b"
 LIGHTNING = "nvidia/nemotron-3.5-lightning-30b-a3b"
+# What the hosted endpoint answers as for each default-enabled model.
+DEFAULTS_SERVED = {LIGHTNING: LIGHTNING, ULTRA: ULTRA, SUPER_35: SUPER_35_REPORTED}
 
 
 def _load():
@@ -67,7 +75,9 @@ class _Provider(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self):  # /models
-        self._send(200, {"data": [{"id": m} for m in (SUPER, ULTRA, LIGHTNING)]})
+        self._send(
+            200, {"data": [{"id": m} for m in (SUPER, SUPER_35, ULTRA, LIGHTNING)]}
+        )
 
     def do_POST(self):  # /chat/completions
         self.auth_seen.append(self.headers.get("Authorization", ""))
@@ -115,9 +125,9 @@ def _run(mod, monkeypatch, capsys, *args):
 
 
 def test_listed_but_not_served_fails(provider, monkeypatch, capsys):
-    """Retired-but-listed: Super enabled and listed, completion 404 → FAIL."""
-    provider.served = {LIGHTNING: LIGHTNING, ULTRA: ULTRA}
-    monkeypatch.setenv("NEMOTRON_SUPER_ENABLED", "true")
+    """Retired-but-listed: Nemotron 3 Super listed, completion 404 → FAIL."""
+    provider.served = dict(DEFAULTS_SERVED)
+    monkeypatch.setenv("NEMOTRON_SUPER_MODEL", SUPER)
     rc, out = _run(_load(), monkeypatch, capsys, "--provider-probe")
     assert rc == 1
     assert "PASS  provider lists super model" in out
@@ -127,13 +137,36 @@ def test_listed_but_not_served_fails(provider, monkeypatch, capsys):
 
 
 def test_defaults_served_pass(provider, monkeypatch, capsys):
-    provider.served = {LIGHTNING: LIGHTNING, ULTRA: ULTRA}
+    provider.served = dict(DEFAULTS_SERVED)
     rc, out = _run(_load(), monkeypatch, capsys, "--provider-probe")
     assert rc == 0, out
     assert "PASS  provider serves lightning model" in out
     assert "PASS  provider serves ultra model" in out
-    assert "serve super" not in out  # Super is disabled by default: not probed
+    assert (
+        f"PASS  provider serves super model (HTTP 200, reported {SUPER_35_REPORTED})"
+        in out
+    )
+    assert provider.auth_seen == ["Bearer test-key-not-real"] * 3
+
+
+def test_super_disabled_is_not_probed(provider, monkeypatch, capsys):
+    provider.served = {LIGHTNING: LIGHTNING, ULTRA: ULTRA}
+    monkeypatch.setenv("NEMOTRON_SUPER_ENABLED", "false")
+    rc, out = _run(_load(), monkeypatch, capsys, "--provider-probe")
+    assert rc == 0, out
+    assert "serve super" not in out
     assert provider.auth_seen == ["Bearer test-key-not-real"] * 2
+
+
+@pytest.mark.parametrize(
+    "reported",
+    ["private/" + SUPER_35, SUPER_35_REPORTED.upper(), SUPER_35_REPORTED + " ", SUPER],
+)
+def test_super_35_other_identities_fail(reported, provider, monkeypatch, capsys):
+    provider.served = dict(DEFAULTS_SERVED, **{SUPER_35: reported})
+    rc, out = _run(_load(), monkeypatch, capsys, "--provider-probe")
+    assert rc == 1
+    assert "FAIL  provider does not serve super model (HTTP 200" in out
 
 
 def test_wrong_reported_model_fails(provider, monkeypatch, capsys):
@@ -176,7 +209,7 @@ def test_rate_limit_then_success_passes_after_retry(
     provider, no_sleep, monkeypatch, capsys
 ):
     mod, delays = no_sleep
-    provider.served = {LIGHTNING: LIGHTNING, ULTRA: ULTRA}
+    provider.served = dict(DEFAULTS_SERVED)
     provider.script = {LIGHTNING: [(429, {"Retry-After": "3"})]}
     rc, out = _run(mod, monkeypatch, capsys, "--provider-probe")
     assert rc == 0, out
@@ -190,7 +223,7 @@ def test_persistent_transient_answer_warns_without_failing(
     code, provider, no_sleep, monkeypatch, capsys
 ):
     mod, delays = no_sleep
-    provider.served = {LIGHTNING: LIGHTNING, ULTRA: ULTRA}
+    provider.served = dict(DEFAULTS_SERVED)
     provider.script = {LIGHTNING: [(code, {})] * 3}
     rc, out = _run(mod, monkeypatch, capsys, "--provider-probe")
     assert rc == 0, out
@@ -210,7 +243,7 @@ def test_retry_after_is_capped_and_http_dates_fall_back(
     provider, no_sleep, monkeypatch, capsys
 ):
     mod, delays = no_sleep
-    provider.served = {LIGHTNING: LIGHTNING, ULTRA: ULTRA}
+    provider.served = dict(DEFAULTS_SERVED)
     provider.script = {
         LIGHTNING: [
             (429, {"Retry-After": "3600"}),
@@ -224,7 +257,7 @@ def test_retry_after_is_capped_and_http_dates_fall_back(
 
 def test_json_report_carries_the_verdict(provider, no_sleep, monkeypatch, capsys):
     mod, _ = no_sleep
-    provider.served = {LIGHTNING: LIGHTNING}
+    provider.served = {LIGHTNING: LIGHTNING, SUPER_35: SUPER_35_REPORTED}
     provider.script = {ULTRA: [(429, {})] * 3}
     rc, out = _run(mod, monkeypatch, capsys, "--provider-probe", "--json")
     assert rc == 0
@@ -244,7 +277,7 @@ def test_key_refusal_fails_with_key_advice(
     code, provider, no_sleep, monkeypatch, capsys
 ):
     mod, delays = no_sleep
-    provider.served = {LIGHTNING: LIGHTNING, ULTRA: ULTRA}
+    provider.served = dict(DEFAULTS_SERVED)
     provider.script = {ULTRA: [(code, {})]}
     rc, out = _run(mod, monkeypatch, capsys, "--provider-probe")
     assert rc == 1
@@ -270,7 +303,7 @@ def test_model_list_rate_limit_is_not_called_unreachable(
     provider, no_sleep, monkeypatch, capsys
 ):
     mod, _ = no_sleep
-    provider.served = {LIGHTNING: LIGHTNING, ULTRA: ULTRA}
+    provider.served = dict(DEFAULTS_SERVED)
     original = _Provider.do_GET
     monkeypatch.setattr(
         _Provider, "do_GET", lambda self: self._send(429, {"status": 429})
@@ -286,7 +319,8 @@ def test_not_found_is_still_a_failure_and_not_retried(
     provider, no_sleep, monkeypatch, capsys
 ):
     mod, delays = no_sleep
-    provider.served = {LIGHTNING: LIGHTNING}  # ultra answers 404
+    provider.served = {LIGHTNING: LIGHTNING, SUPER_35: SUPER_35_REPORTED}
+    # ultra answers 404
     rc, out = _run(mod, monkeypatch, capsys, "--provider-probe")
     assert rc == 1
     assert "FAIL  provider does not serve ultra model (HTTP 404" in out

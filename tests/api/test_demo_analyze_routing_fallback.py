@@ -3,8 +3,9 @@
 """
 RUN MAIW ANALYSIS reports a routing fallback (follow-up to #317).
 
-HIGH reasoning prefers Super, which is disabled by default since hosted Super
-was retired, so the router falls back to Ultra. ``POST /api/v1/demo/analyze``
+HIGH reasoning prefers Super; with Super disabled (the default from v2.1.0
+until 2026-12-29, and ``NEMOTRON_SUPER_ENABLED=false`` since) the router falls
+back to Ultra. ``POST /api/v1/demo/analyze``
 returned only ``routing_reason`` ("reasoning=HIGH requires Super"), which
 names the preferred role, next to the Ultra ``model_id``. The router's
 ``fallback_from`` and ``fallback_reason`` were on the assessment but not in
@@ -51,8 +52,9 @@ def demo_app_env(monkeypatch, tmp_path, fake_nim):
     from maiw_api.demo.controller import reset_demo_controller
 
     canonical_env(monkeypatch, tmp_path, fake_nim)
-    for flag in ROLE_FLAGS:  # the shipped defaults: Super off, Ultra on
+    for flag in ROLE_FLAGS:  # the shipped defaults, then Super off: Ultra serves HIGH
         monkeypatch.delenv(flag, raising=False)
+    monkeypatch.setenv("NEMOTRON_SUPER_ENABLED", "false")
     monkeypatch.setenv("MAIW_DEMO_MODE", "true")
     monkeypatch.setenv("MAIW_DEPLOYMENT_PROFILE", "demo")
     monkeypatch.setenv("MAIW_OPERATOR_WRITE_TOKEN", secrets.token_hex(32))

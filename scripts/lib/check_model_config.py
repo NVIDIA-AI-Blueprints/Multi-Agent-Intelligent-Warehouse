@@ -141,8 +141,16 @@ def _retry_delay(attempt: int, retry_after: str | None) -> float:
 
 
 def _verdict(status, reported, model_id: str) -> str:
-    """served | unverified (429/5xx: try later) | refused (401/403) | no_answer | not_served."""
-    if status == 200 and reported == model_id:
+    """served | unverified (429/5xx: try later) | refused (401/403) | no_answer | not_served.
+
+    "served" needs the same identity the gateway accepts: exactly ``model_id``
+    or exactly one of the identities the approved table lists for it.
+    """
+    from maiw_models.deployment import default_resolver
+
+    if status == 200 and default_resolver().accepts_reported_identity(
+        model_id, reported
+    ):
         return "served"
     if status in _TRANSIENT_HTTP:
         return "unverified"
