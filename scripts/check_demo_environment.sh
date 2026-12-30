@@ -116,12 +116,13 @@ echo ""
 echo "Node.js"
 
 if ! command -v node &>/dev/null; then
-    _fail "node not found — install Node.js 18.17+ (20.x LTS recommended)"
+    _fail "node not found — install Node.js 20.19+"
 else
     NODE_VER=$(node --version | sed 's/v//')
     NODE_MAJOR=$(echo "$NODE_VER" | cut -d. -f1)
-    if [ "$NODE_MAJOR" -lt 18 ]; then
-        _fail "Node.js $NODE_VER — 18.17+ required"
+    NODE_MINOR=$(echo "$NODE_VER" | cut -d. -f2)
+    if [ "$NODE_MAJOR" -lt 20 ] || { [ "$NODE_MAJOR" -eq 20 ] && [ "$NODE_MINOR" -lt 19 ]; }; then
+        _fail "Node.js $NODE_VER — 20.19+ required"
     else
         _pass "Node.js $NODE_VER"
     fi

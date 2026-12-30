@@ -26,6 +26,8 @@ DEPLOYED — confirmed by live endpoint probe, simple completion returned:
   LIGHTNING  nvidia/nemotron-3.5-lightning-30b-a3b    279ms   tool_use=YES
   NANO       nvidia/nemotron-3-nano-30b-a3b            364ms   tool_use=NO
   SUPER      nvidia/nemotron-3-super-120b-a12b         275ms   tool_use=NO
+             (hosted EOL 2026-10-19; hosted Super is now
+              nvidia/nemotron-3.5-super-vl-120b-a12b, probed 2026-12-29)
   ULTRA      nvidia/nemotron-3-ultra-550b-a55b       31407ms  tool_use=untested(cost)
 
   All four are MoE (Mixture-of-Experts) reasoning models.
@@ -101,7 +103,9 @@ _NANO_OMNI_ENABLED_ENV = "NEMOTRON_NANO_OMNI_ENABLED"
 _DEFAULTS: dict[str, str] = {
     _LIGHTNING_MODEL_ENV: "nvidia/nemotron-3.5-lightning-30b-a3b",  # Nemotron 3.5
     _NANO_MODEL_ENV: "nvidia/nemotron-3-nano-30b-a3b",  # Nemotron 3
-    _SUPER_MODEL_ENV: "nvidia/nemotron-3-super-120b-a12b",  # Nemotron 3
+    # Nemotron 3.5 Super, hosted.  Self-hosted Nemotron 3 Super NIMs set
+    # NEMOTRON_SUPER_MODEL=nvidia/nemotron-3-super-120b-a12b (still approved).
+    _SUPER_MODEL_ENV: "nvidia/nemotron-3.5-super-vl-120b-a12b",
     _ULTRA_MODEL_ENV: "nvidia/nemotron-3-ultra-550b-a55b",  # Nemotron 3
     # Nano Omni: no verified model available.
     # Operator MUST set NEMOTRON_NANO_OMNI_MODEL to a confirmed VL model ID.
@@ -149,16 +153,17 @@ _ENABLED_DEFAULTS: dict[str, bool] = {
     # the router chain (fallback_used=true).  Enable Nano only with a working
     # approved deployment (e.g. a self-hosted NIM serving that exact model ID).
     _NANO_ENABLED_ENV: False,
-    # v2.1.0: Super is DISABLED by default.  The hosted endpoint retired
-    # nvidia/nemotron-3-super-120b-a12b on 2026-10-19 (HTTP 404 "Function ...
-    # Not found for account" for every key), so default-on Super was a
-    # known-dead default for HIGH, CRITICAL and (via fallback) MEDIUM requests.
-    # Enable Super only with a working approved deployment (e.g. a self-hosted
-    # NIM serving that exact model ID).
-    _SUPER_ENABLED_ENV: False,
-    # v2.1.0: Ultra is ENABLED by default — the remaining hosted high-capability
-    # model, so HIGH reasoning and CRITICAL risk keep a Super/Ultra-class model
-    # instead of failing or being downgraded.  Slower (~31s on long outputs).
+    # Super is ENABLED by default again (2026-12-29), bound to the hosted
+    # Nemotron 3.5 Super (nvidia/nemotron-3.5-super-vl-120b-a12b).  From
+    # v2.1.0 to then it was disabled: the hosted endpoint retired Nemotron 3
+    # Super (nvidia/nemotron-3-super-120b-a12b) on 2026-10-19, and HIGH /
+    # CRITICAL fell back to Ultra.  On 2026-12-29 hosted Ultra began answering
+    # HTTP 404 "Function ... Not found for account", which left HIGH / CRITICAL
+    # with no working model.  With Super on, MEDIUM requests also prefer Super
+    # again (Nano is disabled; the nano → super → lightning chain).
+    _SUPER_ENABLED_ENV: True,
+    # Ultra stays ENABLED: it is the fallback for Super and the preferred role
+    # for judge / teacher / offline-eval tasks.  Slower (~31s on long outputs).
     _ULTRA_ENABLED_ENV: True,
     _NANO_OMNI_ENABLED_ENV: False,  # NOT_CURRENTLY_DEPLOYED; requires operator model config
 }
