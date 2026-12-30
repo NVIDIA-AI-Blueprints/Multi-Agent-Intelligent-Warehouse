@@ -32,6 +32,7 @@ from maiw_mcp.deadline import RequestDeadlineExceeded
 
 from maiw_models.providers.nim_client import LLMResponse, NIMClient
 
+from ..deployment import default_resolver
 from ..errors import (
     ModelPolicyViolation,
     ModelResponseError,
@@ -84,6 +85,13 @@ class NIMProvider:
                 reason="EMPTY_MODEL_ID",
             )
         enable_thinking = request.reasoning == ReasoningLevel.HIGH
+        # A deployment that needs a thinking-token cap names it in the approved
+        # table; None leaves NIMClient's LLM_REASONING_BUDGET default in charge.
+        reasoning_budget = (
+            default_resolver().reasoning_budget_for(model_id) or None
+            if enable_thinking
+            else None
+        )
         # v2.0.1 round 3: the response cache is keyed on the routing intent as
         # well as on the exact prompt, model and thinking mode — requests with a
         # different reasoning level, risk level, modality, role or generation
@@ -106,6 +114,7 @@ class NIMProvider:
                 max_tokens=request.max_tokens,
                 stream=request.stream,
                 enable_thinking=enable_thinking,
+                reasoning_budget=reasoning_budget,
                 model_override=model_id,
                 deadline=request.deadline,
                 cache_scope=cache_scope,

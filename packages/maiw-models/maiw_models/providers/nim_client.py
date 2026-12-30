@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from maiw_mcp.deadline import RequestDeadline
 
 from maiw_mcp.deadline import RequestDeadlineExceeded
+from maiw_models.deployment import default_resolver
 
 load_dotenv()
 
@@ -275,7 +276,7 @@ class NIMClient:
         # Default: https://integrate.api.nvidia.com/v1 (NVIDIA public cloud)
         logger.info(
             f"NIM Client configured: base_url={self.config.llm_base_url}, "
-            f"model={self.config.llm_model}, "
+            f"default_model={self.config.llm_model}, "
             f"api_key_set={bool(self.config.llm_api_key and self.config.llm_api_key.strip())}, "
             f"timeout={self.config.timeout}s"
         )
@@ -566,13 +567,16 @@ class NIMClient:
                 # Cache the response (skip for streaming) under the same key —
                 # v2.0.1 round 4 (fourth re-audit NEW4-P2-04): ONLY after the
                 # provider-reported identity matched the dispatched model
-                # exactly (the same rule ModelGateway enforces).  A missing,
+                # exactly, or exactly an identity the approved table lists for
+                # it (the same rule ModelGateway enforces).  A missing,
                 # malformed or mismatched identity is returned to the caller
                 # (which fails closed) but never cached, so a fixed provider is
                 # called afresh instead of replaying a stale failure / an
                 # unverified answer for the TTL.
                 if cache_key is not None:
-                    if llm_response.provider_model == effective_model:
+                    if default_resolver().accepts_reported_identity(
+                        effective_model, llm_response.provider_model
+                    ):
                         await self._cache_response(cache_key, llm_response)
                     else:
                         logger.warning(
@@ -585,8 +589,9 @@ class NIMClient:
             except (httpx.TimeoutException, asyncio.TimeoutError) as e:
                 last_exception = e
                 logger.error(
-                    f"⏱️ LLM TIMEOUT: Generation attempt {attempt + 1}/{max_retries} timed out after {self.config.timeout}s | "
-                    f"Model: {self.config.llm_model} | "
+                    f"⏱️ LLM TIMEOUT: Generation attempt {attempt + 1}/{max_retries} timed out after "
+                    f"{(attempt_timeout if attempt_timeout is not None else self.config.timeout):.1f}s | "
+                    f"Model: {effective_model} | "
                     f"Max tokens: {max_tokens} | "
                     f"Temperature: {temperature}"
                 )

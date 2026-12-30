@@ -4,7 +4,7 @@
 
 set -e
 
-MIN_NODE_VERSION="18.17.0"
+MIN_NODE_VERSION="20.19.0"
 RECOMMENDED_NODE_VERSION="20.0.0"
 MIN_NPM_VERSION="9.0.0"
 
@@ -56,7 +56,8 @@ if [ "$VERSION_OK" = false ]; then
     echo "   Minimum required: $MIN_NODE_VERSION"
     echo "   Recommended: $RECOMMENDED_NODE_VERSION+ (LTS)"
     echo ""
-    echo "   Note: Node.js 18.0.0 - 18.16.x will fail with 'Cannot find module node:path' error"
+    echo "   Note: the frontend build loads ES-module-only packages with require(),"
+    echo "   which needs Node.js 20.19.0+ (older versions fail with ERR_REQUIRE_ESM)"
     echo ""
     echo "   Upgrade options:"
     echo "   1. Download from: https://nodejs.org/"
@@ -65,11 +66,7 @@ if [ "$VERSION_OK" = false ]; then
 fi
 
 # Check if version is recommended
-if [ "$NODE_MAJOR" -lt 20 ]; then
-    echo "⚠️  Node.js 18.17.0+ detected. Node.js 20.x LTS is recommended for best compatibility."
-else
-    echo "✅ Node.js version meets requirements (20.x LTS)"
-fi
+echo "✅ Node.js version meets requirements ($MIN_NODE_VERSION+)"
 
 # Check npm version
 if ! command -v npm &> /dev/null; then

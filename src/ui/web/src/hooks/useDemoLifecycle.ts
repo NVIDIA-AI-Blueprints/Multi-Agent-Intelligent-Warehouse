@@ -54,6 +54,16 @@ export function deriveRailState(
     observeIdx >= 0 ? sseEvents.slice(0, observeIdx + 1) : [];
 
   if (currentRunEvents.length === 0) {
+    // No run in the SSE buffer, but the backend still holds pending approvals
+    // (e.g. after a page reload, which empties the buffer): the pipeline is
+    // paused for a human, so open APPROVE rather than restarting at OBSERVE.
+    if (pendingApprovals.length > 0) {
+      return {
+        currentStage: 'APPROVE',
+        completedStages: new Set(STAGE_ORDER.slice(0, STAGE_ORDER.indexOf('APPROVE'))) as Set<RailStage>,
+        waitingForApproval: true,
+      };
+    }
     // No pipeline run has started yet — OBSERVE is the pending current stage.
     return {
       currentStage: 'OBSERVE',
@@ -80,10 +90,12 @@ export function deriveRailState(
 
   const rawCurrentStage = STAGE_ORDER[furthestIdx];
 
-  // APPROVE waiting: DECIDE is the furthest stage AND there are pending approvals.
-  // The pipeline has paused for human input — current stage advances to APPROVE.
-  const waitingForApproval =
-    rawCurrentStage === 'DECIDE' && pendingApprovals.length > 0;
+  // APPROVE waiting: the run reached DECIDE and approvals are still pending.
+  // The pipeline has paused for human input, so the current stage is APPROVE
+  // even if later events arrived: /demo/analyze publishes OBSERVE_OUTCOME (a
+  // state refresh) right after a decision that needs approval, and approving
+  // one of several actions publishes EXECUTE while the others still wait.
+  const waitingForApproval = pendingApprovals.length > 0 && seen.has('DECIDE');
 
   const currentStage: RailStage = waitingForApproval ? 'APPROVE' : rawCurrentStage;
   const currentIdx = STAGE_ORDER.indexOf(currentStage);

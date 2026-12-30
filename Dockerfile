@@ -6,7 +6,7 @@
 # =============================================================================
 # Same Node image as Dockerfile.frontend's build stage, which CI builds and
 # scans; keep the two in step. Node 20 reached end of life in April 2026.
-FROM node:22.23.5-alpine3.24@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS frontend-builder
+FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS frontend-builder
 
 WORKDIR /app/src/ui/web
 
@@ -41,7 +41,7 @@ RUN npm run build
 # Same Python image as Dockerfile.mcp, pinned by tag + digest (it was the
 # floating python:3.11-slim). The final stage copies site-packages from
 # /usr/local/lib/python3.11, so a Python minor change must update that path.
-FROM python:3.11.18-slim-trixie@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535 AS backend-deps
+FROM python:3.11.18-slim-trixie@sha256:460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d AS backend-deps
 
 WORKDIR /app
 
@@ -68,7 +68,7 @@ RUN pip install --no-cache-dir \
 # =============================================================================
 # Final Runtime Stage
 # =============================================================================
-FROM python:3.11.18-slim-trixie@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535 AS final
+FROM python:3.11.18-slim-trixie@sha256:460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d AS final
 
 # Set working directory
 WORKDIR /app

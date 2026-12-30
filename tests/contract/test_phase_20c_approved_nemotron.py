@@ -1413,5 +1413,5 @@ class TestModelInventory:
 
         model_ids = {e["model_id"] for e in inventory}
         assert "nvidia/nemotron-3-nano-30b-a3b" in model_ids
-        assert "nvidia/nemotron-3-super-120b-a12b" in model_ids
+        assert "nvidia/nemotron-3.5-super-vl-120b-a12b" in model_ids
         assert "nvidia/nemotron-3.5-lightning-30b-a3b" in model_ids
