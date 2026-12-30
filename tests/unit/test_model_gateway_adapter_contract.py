@@ -504,6 +504,43 @@ def test_chat_adapter_response_content_returned():
     assert isinstance(result.generations[0].message, AIMessage)
 
 
+def _response_with_finish_reason(finish_reason: str):
+    response = _make_model_response("cut off mid-sentence")
+    return response.model_copy(update={"finish_reason": finish_reason})
+
+
+def test_chat_adapter_generate_keeps_finish_reason():
+    """finish_reason from the gateway reaches AIMessage.response_metadata (sync)."""
+    HumanMessage = pytest.importorskip("langchain_core.messages").HumanMessage
+    MAIWModelGatewayChat = pytest.importorskip(
+        "maiw_agents.runtime.model_adapter"
+    ).MAIWModelGatewayChat
+
+    gw = _RecordingGateway(_response_with_finish_reason("length"))
+    model = MAIWModelGatewayChat(model_gateway=gw)
+
+    result = model._generate([HumanMessage(content="diagnose")])
+
+    assert result.generations[0].message.response_metadata["finish_reason"] == "length"
+
+
+@pytest.mark.asyncio
+async def test_chat_adapter_agenerate_keeps_finish_reason():
+    """finish_reason from the gateway reaches AIMessage.response_metadata (async)."""
+    HumanMessage = pytest.importorskip("langchain_core.messages").HumanMessage
+    MAIWModelGatewayChat = pytest.importorskip(
+        "maiw_agents.runtime.model_adapter"
+    ).MAIWModelGatewayChat
+
+    gw = _RecordingGateway(_response_with_finish_reason("content_filter"))
+    model = MAIWModelGatewayChat(model_gateway=gw)
+
+    result = await model._agenerate([HumanMessage(content="diagnose")])
+
+    message = result.generations[0].message
+    assert message.response_metadata["finish_reason"] == "content_filter"
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # T14 — DeepAgentsRuntime wires MAIWModelGatewayChat with context.model_gateway
 # ══════════════════════════════════════════════════════════════════════════════

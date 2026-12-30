@@ -473,6 +473,20 @@ class _DeepAgentsStepExecutor:
         )
 
 
+# finish_reason values meaning the reply stopped before the model finished it.
+_CUT_SHORT = frozenset({"length", "max_tokens", "content_filter"})
+
+
+def _final_finish_reason(messages: list) -> str | None:
+    """finish_reason of the last AI message, if the model adapter recorded one."""
+    for msg in reversed(messages):
+        if getattr(msg, "type", None) == "ai":
+            metadata = getattr(msg, "response_metadata", None) or {}
+            reason = metadata.get("finish_reason")
+            return str(reason) if reason else None
+    return None
+
+
 def _parse_step_response(
     *,
     messages: list,
@@ -491,23 +505,40 @@ def _parse_step_response(
 
     Chain-of-thought is deliberately dropped: only structured fields survive
     into ``output``, and evidence carries a bounded summary, never a transcript.
+
+    A reply only claims COMPLETED when it says so in the requested JSON form.
+    An empty reply, a reply cut short (``finish_reason`` of ``length``,
+    ``max_tokens`` or ``content_filter``), a reply that is not in the requested form, or a
+    status the protocol does not define is FAILED. For a step with no
+    completion spec, LEGACY_SUCCESS accepts any non-failed result, so this is
+    the only check those steps get.
     """
+    # Only the model's own reply counts. The step context is a human message
+    # and can contain words such as "escalate" or "waiting_for_governance".
     last_text = ""
     for msg in reversed(messages):
+        if getattr(msg, "type", None) != "ai":
+            continue
         content = getattr(msg, "content", None)
         if isinstance(content, str) and content.strip():
             last_text = content
             break
 
+    finish_reason = _final_finish_reason(messages)
+
     completed_at = datetime.now(timezone.utc)
     output: dict[str, Any] = {}
-    status = StepStatus.COMPLETED
+    status = StepStatus.FAILED
     error: str | None = None
 
     parsed = _extract_json_object(last_text, must_contain=("status", "step_id", "output"))
 
-    if parsed is not None:
-        raw_status = str(parsed.get("status", "completed")).lower()
+    if finish_reason in _CUT_SHORT:
+        error = f"model reply was cut short (finish_reason={finish_reason})"
+    elif not last_text:
+        error = "model returned an empty reply"
+    elif parsed is not None:
+        raw_status = str(parsed.get("status", "")).lower()
         raw_output = parsed.get("output")
         if isinstance(raw_output, dict):
             output.update(raw_output)
@@ -519,16 +550,21 @@ def _parse_step_response(
         elif raw_status == "failed":
             status = StepStatus.FAILED
             error = str(parsed.get("error") or "model reported step failure")
-        else:
+        elif raw_status == "completed":
             status = StepStatus.COMPLETED
+        else:
+            error = f"model reported an unknown step status: {raw_status[:40]!r}"
     else:
         # Legacy / unstructured reply. Fall back to the Phase 19A text protocol.
+        # That protocol has no completion signal, so prose that neither hands
+        # off to governance nor asks for escalation is FAILED, not COMPLETED.
         lowered = last_text.lower()
         if "waiting_for_governance" in lowered:
             status = StepStatus.WAITING_FOR_GOVERNANCE
         elif "escalat" in lowered or "human_required" in lowered:
-            status = StepStatus.FAILED
             error = "model requested escalation"
+        else:
+            error = "model reply was not in the requested step output format"
 
         rec_match = re.search(r"RECOMMENDATION:\s*(\{.*?\})", last_text, re.DOTALL | re.IGNORECASE)
         if rec_match:
@@ -552,6 +588,7 @@ def _parse_step_response(
                 "attempt": attempt,
                 "message_count": len(messages),
                 "structured": parsed is not None,
+                "finish_reason": finish_reason,
                 # The model's claim is retained for audit, NOT used as completion.
                 "model_claimed_status": status.value,
             },
