@@ -17,8 +17,18 @@ Rules (equipment, the path the third re-audit exercised):
     status (and assignee) == intended postcondition → CONFIRMED_EXECUTED
     status == pre-write status (recorded)        → CONFIRMED_NOT_EXECUTED
     status changed to anything else              → INDETERMINATE
-    no pre-write status recorded, status differs → CONFIRMED_NOT_EXECUTED
-                                                   (pre-round-3 behaviour)
+    no pre-write status recorded, status differs → INDETERMINATE
+                                                   (nothing shows the asset was
+                                                   ever in the pre-write state)
+
+Rules (labor / wave):
+
+    labor: task not in the allocation read       → INDETERMINATE
+    wave:  every open task in scope (status pending or
+           in_progress, the tasks the writer updates) has the
+           intended priority                     → CONFIRMED_EXECUTED
+    wave:  none has it                           → CONFIRMED_NOT_EXECUTED
+    wave:  some have it, some do not             → INDETERMINATE
 
 No strategy ever writes, retries, or creates a new proposal / decision.
 """
@@ -27,6 +37,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from maiw_contracts.wave import OPEN_TASK_STATUSES
 from maiw_execution import ReconciliationOutcome
 
 
@@ -74,7 +85,9 @@ class EquipmentReconciliationStrategy:
             if actual == pre_status:
                 return ReconciliationOutcome.CONFIRMED_NOT_EXECUTED
             return ReconciliationOutcome.INDETERMINATE
-        return ReconciliationOutcome.CONFIRMED_NOT_EXECUTED
+        # No recorded pre-write status: a different status does not show the
+        # write was not applied (the asset may have changed afterwards).
+        return ReconciliationOutcome.INDETERMINATE
 
 
 class LaborReconciliationStrategy:
@@ -102,7 +115,9 @@ class LaborReconciliationStrategy:
                 if alloc.get("status") == "in_progress":
                     return ReconciliationOutcome.CONFIRMED_EXECUTED
                 return ReconciliationOutcome.CONFIRMED_NOT_EXECUTED
-        return ReconciliationOutcome.CONFIRMED_NOT_EXECUTED
+        # Not listed: it may never have been allocated, or it was allocated and
+        # has since left the list. The read cannot tell which.
+        return ReconciliationOutcome.INDETERMINATE
 
 
 class WaveReconciliationStrategy:
@@ -134,13 +149,19 @@ class WaveReconciliationStrategy:
             t
             for t in current_state.get("tasks", [])
             if (not zone or t.get("zone") == zone)
-            and t.get("status") not in ("completed", "failed", "cancelled")
+            and t.get("status") in OPEN_TASK_STATUSES
         ]
         if not relevant:
             return ReconciliationOutcome.INDETERMINATE
-        if any(t.get("priority") == expected_priority for t in relevant):
+        matching = [t for t in relevant if t.get("priority") == expected_priority]
+        if len(matching) == len(relevant):
             return ReconciliationOutcome.CONFIRMED_EXECUTED
-        return ReconciliationOutcome.CONFIRMED_NOT_EXECUTED
+        if not matching:
+            return ReconciliationOutcome.CONFIRMED_NOT_EXECUTED
+        # Only some of the tasks carry the intended priority: a partial write,
+        # or tasks that already had it. One matching task does not prove the
+        # reprioritization was applied to all of them.
+        return ReconciliationOutcome.INDETERMINATE
 
 
 _STRATEGIES = {

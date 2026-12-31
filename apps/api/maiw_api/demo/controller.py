@@ -40,6 +40,7 @@ from maiw_api.demo.providers.labor import SimulationLaborProvider
 from maiw_api.demo.providers.wave import SimulationWaveProvider
 from maiw_api.demo.world import DemoWarehouseWorld
 from maiw_decision.approval import InMemoryApprovalStore
+from maiw_decision.proposal import ActionProposal
 
 logger = logging.getLogger(__name__)
 
@@ -658,8 +659,13 @@ class DemoScenarioController:
         risk_level: str,
         warehouse_id: str | None = None,
         proposal_data: dict | None = None,
+        snapshot_id: str | None = None,
     ) -> str:
         """Store a proposal pending human approval. Returns pending_id.
+
+        The approval record is bound to a hash of ``proposal_data`` (action,
+        domain, parameters) and records ``snapshot_id``, the snapshot the
+        decision was evaluated on.
 
         Dedup: if a pending approval with the same logical identity
         (scenario_run_id + capability + target + domain) already exists for
@@ -681,6 +687,12 @@ class DemoScenarioController:
             decision_id=decision_id,
             warehouse_id=warehouse_id,
             trace_id=trace_id,
+            proposal_hash=(
+                ActionProposal.model_validate(proposal_data).content_hash()
+                if proposal_data is not None
+                else None
+            ),
+            snapshot_id=snapshot_id,
         )
         pending_id = str(_uuid.uuid4())
         self._pending_approvals.append({
@@ -714,7 +726,8 @@ class DemoScenarioController:
         """Track the terminal outcome of a pending_id for observe_outcome queries.
 
         outcome: 'rejected' | 'expired' | 'blocked' (refused before any write:
-        an earlier write to the target is unresolved) | the canonical execution
+        an earlier write to the target is unresolved) | 'execution_error' (the
+        executor raised; its guards raise before any write) | the canonical execution
         outcome ('executed' | 'no_op' | 'unknown' | 'failed' | 'conflict' |
         'deferred').  Only 'executed' means the mutation is confirmed.
         Called by the demo router after the approval lifecycle completes.

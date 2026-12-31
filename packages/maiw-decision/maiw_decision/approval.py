@@ -51,6 +51,8 @@ class ApprovalStore(Protocol):
         trace_id: str | None = None,
         authority_type: AuthorityType = AuthorityType.HUMAN,
         ttl_seconds: int | None = None,
+        proposal_hash: str | None = None,
+        snapshot_id: str | None = None,
     ) -> ApprovalRecord: ...
 
     def get(self, approval_id: str) -> ApprovalRecord | None: ...
@@ -86,6 +88,8 @@ class InMemoryApprovalStore:
         trace_id: str | None = None,
         authority_type: AuthorityType = AuthorityType.HUMAN,
         ttl_seconds: int | None = None,
+        proposal_hash: str | None = None,
+        snapshot_id: str | None = None,
     ) -> ApprovalRecord:
         ttl = ttl_seconds if ttl_seconds is not None else self._default_ttl
         expires_at = datetime.now(timezone.utc) + timedelta(seconds=ttl)
@@ -97,13 +101,17 @@ class InMemoryApprovalStore:
             authority_type=authority_type,
             state=ApprovalState.PENDING,
             expires_at=expires_at,
+            proposal_hash=proposal_hash,
+            snapshot_id=snapshot_id,
         )
         self._store[record.approval_id] = record
         logger.info(
-            "ApprovalStore.create: approval_id=%s proposal_id=%s decision_id=%s expires_at=%s",
+            "ApprovalStore.create: approval_id=%s proposal_id=%s decision_id=%s "
+            "snapshot_id=%s expires_at=%s",
             record.approval_id,
             proposal_id,
             decision_id,
+            snapshot_id,
             expires_at.isoformat(),
         )
         return record
@@ -160,12 +168,25 @@ class InMemoryApprovalStore:
 
         Returns the record if the transition succeeded; None if the record
         was not in APPROVED state (already consumed, rejected, expired, or
-        not found). Never raises — callers must check the return value.
+        not found) or its TTL has elapsed. An APPROVED record past
+        ``expires_at`` moves to EXPIRED instead. Never raises — callers must
+        check the return value.
+
+        Call it before the write it authorizes, not after: the state and
+        expiry check and the transition happen in this one call.
 
         SINGLE-PROCESS SAFETY: no await between check and state assignment.
         """
         record = self._store.get(approval_id)
         if record is None or record.state != ApprovalState.APPROVED:
+            return None
+        if record.expires_at and datetime.now(timezone.utc) > record.expires_at:
+            record.state = ApprovalState.EXPIRED
+            logger.info(
+                "ApprovalStore.consume: approval_id=%s expired at %s → EXPIRED",
+                approval_id,
+                record.expires_at.isoformat(),
+            )
             return None
         record.state = ApprovalState.CONSUMED
         logger.info("ApprovalStore.consume: approval_id=%s → CONSUMED", approval_id)

@@ -421,6 +421,23 @@ class TestApprovalExpiry:
         record.state = ApprovalState.EXPIRED
         assert record.is_expired()
 
+    def test_consume_after_expiry_returns_none_and_expires(self):
+        """An APPROVED record past its TTL cannot be consumed; it becomes EXPIRED."""
+        store = _store()
+        record = store.create(proposal_id="P-1", decision_id="D-1", ttl_seconds=300)
+        store.approve(record.approval_id, approved_by="ops-lead")
+        record.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        assert store.consume(record.approval_id) is None
+        assert record.state == ApprovalState.EXPIRED
+        assert store.consume(record.approval_id) is None
+
+    def test_consume_before_expiry_succeeds(self):
+        store = _store()
+        record = store.create(proposal_id="P-1", decision_id="D-1", ttl_seconds=300)
+        store.approve(record.approval_id, approved_by="ops-lead")
+        assert store.consume(record.approval_id) is record
+        assert record.state == ApprovalState.CONSUMED
+
     def test_custom_ttl_respected(self):
         store = _store()
         record = store.create(proposal_id="P-1", decision_id="D-1", ttl_seconds=60)
