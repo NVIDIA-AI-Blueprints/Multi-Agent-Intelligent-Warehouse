@@ -413,7 +413,7 @@ NVIDIA NIM / Hosted / Local
 
 Agents express **what level of reasoning a decision requires** (via `ReasoningLevel`). `ModelGateway` selects the physical model. Agents never reference model IDs directly.
 
-Nemotron model roles: `lightning` (fast; default for LOW and MEDIUM reasoning), `ultra` (default for HIGH reasoning and CRITICAL risk), `super` and `nano` (hosted endpoints retired; self-hosted NIM only, disabled by default).
+Nemotron model roles: `lightning` (fast; default for LOW reasoning), `super` (Nemotron 3.5 Super; default for MEDIUM and HIGH reasoning and CRITICAL risk), `ultra` (Super's fallback; judge and teacher tasks) and `nano` (hosted endpoint retired; self-hosted NIM only, disabled by default).
 
 ### MAIW v2 Supported Models
 

@@ -39,7 +39,7 @@ response = await nim_client.generate_response(messages, temperature=0.0)
 **Description:** Maximum number of tokens to generate in the response. This limits the length of the output.
 
 **Range:** `1` to model's maximum context window
-- The model is chosen per request by ModelGateway (Lightning for LOW/MEDIUM reasoning, Ultra for HIGH/CRITICAL by default); see its model card for the context window
+- The model is chosen per request by ModelGateway (by default Lightning for LOW reasoning, Nemotron 3.5 Super for MEDIUM/HIGH reasoning and CRITICAL risk, Ultra as Super's fallback); see its model card for the context window
 - Typical values: `500-4000` for most queries, `2000-8000` for complex queries
 
 **Default:** `2000`

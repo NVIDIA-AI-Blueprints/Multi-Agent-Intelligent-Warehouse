@@ -11,7 +11,7 @@ All agent and Copilot inference goes through `ModelGateway`. It routes each requ
 
 ## NVIDIA Hosted (Default)
 
-No additional configuration needed beyond `NVIDIA_API_KEY`. With the defaults, Lightning serves LOW and MEDIUM reasoning and Ultra serves HIGH reasoning and CRITICAL risk.
+No additional configuration needed beyond `NVIDIA_API_KEY`. With the defaults, Lightning serves LOW reasoning, and Nemotron 3.5 Super serves MEDIUM and HIGH reasoning and CRITICAL risk, with Ultra as its fallback.
 
 ```env
 NVIDIA_API_KEY=nvapi-...

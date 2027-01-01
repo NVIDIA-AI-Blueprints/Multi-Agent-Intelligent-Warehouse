@@ -49,7 +49,8 @@ Persistence root: /var/lib/maiw/
 | nvidia/nemotron-3-super-120b-a12b | gen=nemotron-3 | QUALIFIED 2026-10-05 (historical — Super has been disabled by default since v2.1.0; hosted endpoint retired 2026-10-19) |
 | Approved generations | nemotron-3, nemotron-3.5 | PolicyFilter enforced |
 
-The v2.1.0 model defaults (Lightning for LOW/MEDIUM, Ultra for HIGH/CRITICAL) are
+The model defaults (since 2026-12-29: Lightning for LOW; Nemotron 3.5 Super for
+MEDIUM/HIGH/CRITICAL, with Ultra as its fallback) are
 described in [`docs/operations/REFERENCE_DEPLOYMENT_RUNBOOK.md`](../operations/REFERENCE_DEPLOYMENT_RUNBOOK.md).
 
 ### Trust Boundaries
