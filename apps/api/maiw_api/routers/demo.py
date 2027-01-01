@@ -502,7 +502,11 @@ async def analyze_disruption():
         )
         snapshot = WarehouseStateSnapshot.seal(state)
     except Exception as exc:
-        await bus.publish_observe("State assembly failed", str(exc), trace_id=trace_id)
+        await bus.publish_observe(
+            "State assembly failed",
+            f"See the API log (trace_id={trace_id}).",
+            trace_id=trace_id,
+        )
         _raise_if_mcp_circuit_open(exc, "state assembly")
         _raise_typed_http(exc, "state assembly")
         logger.exception("State assembly failed (trace_id=%s)", trace_id)
@@ -652,8 +656,9 @@ async def analyze_disruption():
             f"{post_state.equipment.available_count if post_state.equipment else '?'} assets available, "
             f"{post_state.labor.available_workers if post_state.labor else '?'} workers available"
         )
-    except Exception as exc:
-        outcome_summary = f"State refresh failed: {exc}"
+    except Exception:
+        logger.exception("Post-execution state refresh failed (trace_id=%s)", trace_id)
+        outcome_summary = f"State refresh failed; see the API log (trace_id={trace_id})."
 
     lifecycle.append(
         {"phase": "OBSERVE_OUTCOME", "summary": outcome_summary, "trace_id": trace_id}
@@ -773,17 +778,27 @@ async def _build_and_execute_proposal(
             rec, trace_id, runtime, warehouse_id=warehouse_id, ctrl=ctrl
         )
     except Exception as exc:
+        # A ValueError is the builders' own, deliberate refusal (no valid target,
+        # unknown capability) and its message is meant for the operator.  Anything
+        # else is unexpected: log it and return a reason without its text.
+        if isinstance(exc, ValueError):
+            reason = str(exc)
+        else:
+            logger.exception(
+                "Proposal build failed for %s (trace_id=%s)", rec.capability, trace_id
+            )
+            reason = f"Proposal could not be built; see the API log (trace_id={trace_id})."
         lifecycle.append(
             {
                 "phase": "PROPOSE",
                 "index": index,
                 "status": "error",
                 "capability": rec.capability,
-                "reason": str(exc),
+                "reason": reason,
                 "trace_id": trace_id,
             }
         )
-        return {"status": "error", "capability": rec.capability, "reason": str(exc)}
+        return {"status": "error", "capability": rec.capability, "reason": reason}
 
     # PROPOSE event
     await bus.publish_propose(proposal.action, proposal.proposal_id, trace_id=trace_id)
@@ -929,14 +944,18 @@ async def _build_and_execute_proposal(
             "executed": None if unknown else bool(exec_result.executed),
             "reconciliation_required": unknown,
         }
-    except Exception as exc:
+    except Exception:
+        logger.exception(
+            "Execution failed for %s (trace_id=%s)", rec.capability, trace_id
+        )
+        reason = f"Execution raised an error; see the API log (trace_id={trace_id})."
         lifecycle.append(
             {
                 "phase": "EXECUTE",
                 "index": index,
                 "status": "execution_error",
                 "capability": rec.capability,
-                "reason": str(exc),
+                "reason": reason,
                 "trace_id": trace_id,
             }
         )
@@ -945,7 +964,7 @@ async def _build_and_execute_proposal(
             "capability": rec.capability,
             "proposal_id": proposal.proposal_id,
             "decision_id": result.result_id,
-            "reason": str(exc),
+            "reason": reason,
         }
 
 
@@ -1377,9 +1396,14 @@ async def approve_proposal(request: ApproveRequest):
 
     try:
         exec_result = await executor.execute(proposal, auth_result, trace_id=trace_id)
-    except Exception as exc:
+    except Exception:
+        logger.exception("Approved execution failed (trace_id=%s)", trace_id)
         ctrl.record_approval_outcome(request.pending_id, "execution_error")
-        return {"ok": False, "status": "execution_error", "reason": str(exc)}
+        return {
+            "ok": False,
+            "status": "execution_error",
+            "reason": f"Execution raised an error; see the API log (trace_id={trace_id}).",
+        }
 
     outcome = _outcome_label(exec_result)
     error_code = _error_code(exec_result)
