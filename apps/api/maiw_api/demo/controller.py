@@ -221,6 +221,9 @@ class DemoScenarioController:
         # Structure: {execution_id, trace_id, outcome, pre_kpi, post_kpi, kpi_delta}
         # None when no execution has completed since last start/reset.
         self._last_execution_record: dict[str, Any] | None = None
+        # Outcome counts of the executions recorded since the last start/reset,
+        # e.g. {"executed": 2, "failed": 1}; GET /demo/status reports them.
+        self._execution_outcomes: dict[str, int] = {}
         # execution_ids for which RECONCILIATION_REQUIRED has been published.
         # Execution ids are process-unique UUIDs and the execution journal
         # outlives scenario restarts, so this is never cleared: the event is
@@ -350,6 +353,7 @@ class DemoScenarioController:
         self._pending_approval_outcomes = {}
         self._scenario_run_id = str(_uuid.uuid4())
         self._last_execution_record = None
+        self._execution_outcomes = {}
 
         logger.info(
             "Demo: started scenario '%s' (datapack=%s)", scenario_name, _used_datapack
@@ -394,6 +398,7 @@ class DemoScenarioController:
         self._approval_store.reset()
         self._scenario_run_id = str(_uuid.uuid4())
         self._last_execution_record = None
+        self._execution_outcomes = {}
         await self.bus.publish_scenario(
             message="scenario:reset",
             detail=self._scenario.name if self._scenario else "",
@@ -754,6 +759,8 @@ class DemoScenarioController:
         Cleared on start() and reset().
         """
         self._last_execution_record = record
+        outcome = str(record.get("outcome") or "unknown").lower()
+        self._execution_outcomes[outcome] = self._execution_outcomes.get(outcome, 0) + 1
 
     # ── status ────────────────────────────────────────────────────────────────
 
@@ -778,6 +785,7 @@ class DemoScenarioController:
                 {k: v for k, v in pa.items() if k != "_dedup_key"}
                 for pa in self._pending_approvals
             ],
+            "executions": dict(self._execution_outcomes),
         }
 
     # ── internal helpers ──────────────────────────────────────────────────────

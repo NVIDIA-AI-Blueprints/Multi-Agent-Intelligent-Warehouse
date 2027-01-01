@@ -3,6 +3,7 @@ import { Box, Typography, Divider } from '@mui/material';
 import { useRuntimeStatus } from '../hooks/useRuntimeStatus';
 import { useQuery } from '@tanstack/react-query';
 import { healthAPI } from '../services/api';
+import { useDemoStatus } from '../hooks/useDemoStatus';
 
 const STORAGE_KEY = 'maiw_decision_history';
 
@@ -43,7 +44,15 @@ const StatusBar: React.FC = () => {
     staleTime: 10000,
   });
 
-  const { pending, executed } = readDecisionCounts();
+  const { status: demoStatus } = useDemoStatus();
+  // In Demo Mode the server's counts cover approvals and executions made from
+  // any client (another tab, the notebook, curl); this tab's history does not.
+  const { pending, executed } = demoStatus
+    ? {
+        pending: demoStatus.pending_approvals?.length ?? 0,
+        executed: demoStatus.executions?.executed ?? 0,
+      }
+    : readDecisionCounts();
   const mcpCount = runtime ? [
     runtime.inventory_mcp_configured,
     runtime.equipment_mcp_configured,

@@ -1,8 +1,15 @@
 import React, { useState } from 'react';
 import { Box, Typography, Skeleton } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { worldAPI, WorldChangesResponse, AffectedEntityDTO, OverlayEventDTO } from '../../services/worldAPI';
+import {
+  worldAPI,
+  WorldChangesResponse,
+  WorldLiveResponse,
+  AffectedEntityDTO,
+  OverlayEventDTO,
+} from '../../services/worldAPI';
 import { WorldView } from './WorldShell';
+import { ChangedEntityCard } from './WorldLive';
 
 // ── Colour tokens ──────────────────────────────────────────────────────────────
 
@@ -514,6 +521,57 @@ function ActiveScenarioView({ changes }: { changes: WorldChangesResponse }) {
   );
 }
 
+// ── LIVE runtime changes ───────────────────────────────────────────────────────
+
+/**
+ * In the LIVE view, the entities that differ from the scenario's initial state:
+ * what approved actions (and task progress) changed, from GET /world/live.
+ * The scenario overlay below lists only what the scenario itself injected.
+ */
+function LiveRuntimeChanges() {
+  const { data: live, isError } = useQuery<WorldLiveResponse>({
+    queryKey: ['world-live'],
+    queryFn: () => worldAPI.getLive(),
+    refetchInterval: 15_000,
+    staleTime: 10_000,
+  });
+
+  if (isError) {
+    return (
+      <Box sx={{ px: 2, pt: 2 }}>
+        <Typography sx={{ fontFamily: C.mono, fontSize: '0.68rem', color: C.red }}>
+          LIVE changes unavailable: cannot reach /api/v1/world/live.
+        </Typography>
+      </Box>
+    );
+  }
+  if (!live) return null;
+
+  const exec = live.last_execution;
+  return (
+    <Box data-testid="live-runtime-changes" sx={{ px: 2, pt: 2, maxWidth: 720 }}>
+      <SectionHeading label={`Runtime changes since scenario start (${live.changed_entities.length})`} />
+      {exec && (
+        <Typography
+          data-testid="live-last-execution"
+          sx={{ fontFamily: C.mono, fontSize: '0.65rem', color: C.muted, mb: 1 }}
+        >
+          Last execution: {exec.outcome}
+          {exec.execution_id ? ` · ${exec.execution_id.slice(0, 8)}` : ''}
+          {exec.trace_id ? ` · trace ${exec.trace_id.slice(0, 8)}` : ''}
+        </Typography>
+      )}
+      {live.changed_entities.length === 0 ? (
+        <Typography sx={{ fontFamily: C.mono, fontSize: '0.65rem', color: C.dim, mb: 1 }}>
+          No entity has changed from the scenario&apos;s initial state yet.
+        </Typography>
+      ) : (
+        live.changed_entities.map((e) => <ChangedEntityCard key={e.entity_id} entity={e} />)
+      )}
+    </Box>
+  );
+}
+
 // ── WorldChanges ───────────────────────────────────────────────────────────────
 
 export default function WorldChanges({ worldView }: { worldView: WorldView }) {
@@ -535,10 +593,22 @@ export default function WorldChanges({ worldView }: { worldView: WorldView }) {
     return <BaseView changes={changes} />;
   }
 
-  // scenario view
-  if (!changes || !changes.scenario_active) {
-    return <NoScenarioState changes={changes} />;
+  // scenario and live views
+  const overlay =
+    !changes || !changes.scenario_active ? (
+      <NoScenarioState changes={changes} />
+    ) : (
+      <ActiveScenarioView changes={changes} />
+    );
+
+  if (worldView === 'live') {
+    return (
+      <>
+        <LiveRuntimeChanges />
+        {overlay}
+      </>
+    );
   }
 
-  return <ActiveScenarioView changes={changes} />;
+  return overlay;
 }
