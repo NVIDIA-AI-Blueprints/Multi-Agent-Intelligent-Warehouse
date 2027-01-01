@@ -47,6 +47,8 @@ export interface DemoStatus {
   current_kpis: KPISnapshot | null;
   kpi_history: KPISnapshot[];
   pending_approvals: PendingApproval[];
+  /** Outcome counts of executions since the scenario started, e.g. { executed: 1 }. */
+  executions?: Record<string, number>;
 }
 
 export type InjectEventType =

@@ -163,7 +163,7 @@ function outcomeSemantics(exec: LastExecutionDTO | null): OutcomeSemantics {
 
 // ── Changed entity card ───────────────────────────────────────────────────────
 
-function ChangedEntityCard({ entity }: { entity: ChangedEntityDTO }) {
+export function ChangedEntityCard({ entity }: { entity: ChangedEntityDTO }) {
   const typeColor = entity.entity_type === 'worker' ? C.green : C.purple;
   return (
     <Box
