@@ -56,9 +56,10 @@ HOST (single node)
 │   └── legacy /api/v1/chat — NOT mounted (v2.0.1)
 ├── Postgres/TimescaleDB (reference DB; scripts/setup/reference_db.sh)
 ├── Approved Nemotron 3 / 3.5 deployments (maiw_models/deployment.py)
-│   ├── lightning  nvidia/nemotron-3.5-lightning-30b-a3b  (nemotron-3.5; LOW + MEDIUM)
-│   ├── ultra      nvidia/nemotron-3-ultra-550b-a55b      (nemotron-3; HIGH + CRITICAL)
-│   ├── super      nvidia/nemotron-3-super-120b-a12b      (nemotron-3, DISABLED: hosted EOL 2026-10-19)
+│   ├── lightning  nvidia/nemotron-3.5-lightning-30b-a3b  (nemotron-3.5; LOW)
+│   ├── super      nvidia/nemotron-3.5-super-vl-120b-a12b (nemotron-3.5; MEDIUM + HIGH + CRITICAL)
+│   ├── ultra      nvidia/nemotron-3-ultra-550b-a55b      (nemotron-3; Super's fallback, judge tasks)
+│   ├── super      nvidia/nemotron-3-super-120b-a12b      (nemotron-3; self-hosted NIM only, hosted EOL 2026-10-19)
 │   └── nano       nvidia/nemotron-3-nano-30b-a3b         (nemotron-3, DISABLED: hosted EOL 2026-09-01)
 │       Hosted at: https://integrate.api.nvidia.com/v1  OR a local NIM
 └── NemoClaw/OpenShell sandbox MAIW_SANDBOX_NAME (MAIW_SANDBOX_MODE=required)
@@ -129,7 +130,7 @@ require the operator write credential".
 - **No Kubernetes manifests** — see `docs/architecture/DEPLOYMENT_ARCHITECTURE.md` for conceptual target.
 - **No NeMo Relay** — out of scope for v2 reference deployment.
 - **Provider dependency** — if the NIM endpoint is unreachable, inference fails per request (typed 503); governance and procedure state are preserved.
-- **Nano disabled** — the hosted endpoint retired `nvidia/nemotron-3-nano-30b-a3b` (HTTP 410, 2026-09-01). MEDIUM reasoning is served by Lightning (`fallback_used=true`). Enable Nano only with a working deployment of that exact ID.
+- **Nano disabled** — the hosted endpoint retired `nvidia/nemotron-3-nano-30b-a3b` (HTTP 410, 2026-09-01). MEDIUM reasoning is served by Super (`fallback_used=true`). Enable Nano only with a working deployment of that exact ID.
 - **No approved multimodal model** — IMAGE/vision requests fail closed.
 - **Governed writes need working MCP servers** — the `reference` profile does not offer them; `reference_governed` refuses READY until they are configured and reachable.
 
@@ -295,10 +296,13 @@ seconds. Any other answer still fails:
 Status runs the same check but its verdict is readiness only. A FAIL there
 is followed by a NOTE that it does not change the verdict.
 
-Defaults (v2.1.0): Lightning serves LOW and MEDIUM reasoning, Ultra serves HIGH
-reasoning and CRITICAL risk. Super and Nano are disabled because their hosted
-endpoints are retired; set `NEMOTRON_SUPER_ENABLED=true` (or `_NANO_`) only with
-a deployment that serves that exact model ID, such as a self-hosted NIM.
+Defaults (since 2026-12-29): Lightning serves LOW reasoning; Super, bound to the
+hosted Nemotron 3.5 Super (`nvidia/nemotron-3.5-super-vl-120b-a12b`), serves
+MEDIUM and HIGH reasoning and CRITICAL risk, with Ultra as its fallback. Nano is
+disabled because its hosted endpoint is retired; set `NEMOTRON_NANO_ENABLED=true`
+only with a deployment that serves that exact model ID. A self-hosted Nemotron 3
+Super NIM serves the Super role with
+`NEMOTRON_SUPER_MODEL=nvidia/nemotron-3-super-120b-a12b`.
 
 ### MCP (profile `reference_governed`)
 

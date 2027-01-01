@@ -1,6 +1,6 @@
 # Phase 15 — MAIW Copilot Architecture
 
-> **Historical document (Phase 15A design, 2026).** Routing changed in v2.1.0: by default LOW/MEDIUM-reasoning turns (e.g. ASK) are served by Lightning and HIGH-reasoning turns (e.g. ANALYZE) / CRITICAL risk by Ultra; Nano and Super are disabled. The "Missing Contracts" listed below have since been implemented. See [../architecture/ARCHITECTURE.md](../architecture/ARCHITECTURE.md) for the current design.
+> **Historical document (Phase 15A design, 2026).** Routing changed in v2.1.0: by default LOW/MEDIUM-reasoning turns (e.g. ASK) are served by Lightning and HIGH-reasoning turns (e.g. ANALYZE) / CRITICAL risk by Ultra; Nano and Super are disabled. Since 2026-12-29 Super (hosted Nemotron 3.5 Super) is enabled again and serves MEDIUM/HIGH reasoning and CRITICAL risk, with Ultra as its fallback; LOW stays on Lightning. The "Missing Contracts" listed below have since been implemented. See [../architecture/ARCHITECTURE.md](../architecture/ARCHITECTURE.md) for the current design.
 
 > Supersedes `PHASE_15_COPILOT_INTEGRATION.md` (Phase 14G stub).
 

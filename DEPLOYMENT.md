@@ -319,7 +319,7 @@ Use NVIDIA-hosted cloud endpoints for immediate deployment without infrastructur
 # NVIDIA API Key (required for all cloud endpoints)
 NVIDIA_API_KEY=your-nvidia-api-key-here
 
-# LLM Service (Lightning + Ultra, routed by ModelGateway - NVIDIA public cloud)
+# LLM Service (Lightning + Nemotron 3.5 Super, Ultra as fallback, routed by ModelGateway - NVIDIA public cloud)
 LLM_NIM_URL=https://integrate.api.nvidia.com/v1
 
 # Embedding Service (uses integrate.api.nvidia.com)
@@ -413,7 +413,7 @@ Deploy NIMs on your own infrastructure for data privacy, cost control, and custo
 Mix cloud and self-hosted NIMs based on your requirements:
 
 ```bash
-# Use cloud for LLM (Lightning + Ultra, routed by ModelGateway)
+# Use cloud for LLM (Lightning + Nemotron 3.5 Super, Ultra as fallback, routed by ModelGateway)
 LLM_NIM_URL=https://integrate.api.nvidia.com/v1
 
 # Use self-hosted for embeddings (for data privacy)
