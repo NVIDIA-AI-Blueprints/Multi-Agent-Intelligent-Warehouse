@@ -195,7 +195,11 @@ class ResponseValidator:
             score *= 0.85
         
         # Check for specific details (IDs, names, statuses)
-        has_ids = bool(re.search(r'\b[A-Z]+[-_]?[A-Z0-9]+\b', natural_language))
+        # Same matches as r'\b[A-Z]+[-_]?[A-Z0-9]+\b', without the overlapping
+        # repeats that make that pattern quadratic on long runs of capitals.
+        has_ids = bool(
+            re.search(r'\b[A-Z](?:[A-Z0-9]+|[A-Z]*[-_][A-Z0-9]+)\b', natural_language)
+        )
         has_numbers = bool(re.search(r'\b\d+\b', natural_language))
         
         if not has_ids and not has_numbers and nl_length > 100:

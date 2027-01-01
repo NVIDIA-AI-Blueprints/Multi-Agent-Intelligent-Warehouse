@@ -922,7 +922,7 @@ class OperationsActionTools:
 
             scheduled_appointments = []
 
-            for appointment in appointments:
+            for index, appointment in enumerate(appointments):
                 # Find optimal dock door
                 optimal_door = await self._find_optimal_dock_door(appointment, capacity)
 
@@ -951,7 +951,9 @@ class OperationsActionTools:
                     capacity[optimal_door] -= 1
                 else:
                     logger.warning(
-                        f"No available dock door for appointment: {appointment}"
+                        "No available dock door for appointment %d of %d",
+                        index + 1,
+                        len(appointments),
                     )
 
             # Create dock schedule in WMS

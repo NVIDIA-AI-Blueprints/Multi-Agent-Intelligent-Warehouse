@@ -194,7 +194,7 @@ if __name__ == "__main__":
         api_key = os.getenv("NVIDIA_API_KEY")
         if not api_key or api_key == "your_nvidia_api_key_here":
             print("❌ NVIDIA API key not configured.")
-            print("Please run: python setup_nvidia_api.py")
+            print("Set NVIDIA_API_KEY in .env (see the README).")
             sys.exit(1)
 
         # Run tests

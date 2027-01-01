@@ -53,7 +53,7 @@ async def test_embedding():
             )
             return False
 
-        print(f"✅ Embedding API Key found: {embedding_api_key[:20]}...")
+        print("✅ Embedding API key found")
 
         # Check configuration
         config = NIMConfig()
