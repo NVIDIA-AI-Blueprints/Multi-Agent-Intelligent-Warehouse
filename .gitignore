@@ -192,3 +192,7 @@ UNNECESSARY_FILES.md
 
 # SonarQube scanner work directory (scripts/security/run_sonar_scan.sh)
 .scannerwork/
+
+# Claude Code: share skills, keep local settings and worktrees out of git
+.claude/settings.local.json
+.claude/worktrees/
